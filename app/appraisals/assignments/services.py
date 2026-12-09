@@ -6,8 +6,8 @@ widen with it. The clock is ``forms.services.india_now`` so tests can move it.
 from flask_smorest import abort
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, NOT_STARTED,
-                                              NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES,
+from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, LEAD_REVIEWED, NOT_STARTED,
+                                              NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD,
                                               AppraisalAssignment, display_status)
 from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events import services as events
@@ -308,13 +308,15 @@ def send_scheduled_form(form_id, now):
 TAB_STATUSES = {
     "all": None,
     "review": WAITING_FOR_MANAGER_STATUSES,
+    "lead": (WITH_LEAD,),
     "pending": NOT_SUBMITTED_STATUSES,
     "changes": (CHANGES_REQUESTED,),
     "finalised": FINALISED_STATUSES,
+    "sent_to_manager": (LEAD_REVIEWED,),
 }
 # Each stat tile counts the rows of one tab, so a tile always matches its tab. Add a tile here.
 TILES = (("sent", "all"), ("notSubmitted", "pending"), ("waitingForReview", "review"),
-         ("changesRequested", "changes"), ("finalised", "finalised"))
+         ("changesRequested", "changes"), ("finalised", "finalised"), ("withLead", "lead"), ("leadReviewed", "sent_to_manager"))
 
 
 def _escape_like(text):
@@ -380,8 +382,14 @@ def serialize_response_row(assignment, user, now):
 def list_responses(user, form_id, args):
     """A form's responses: one page of rows for the chosen tab, role and search, and the tile counts
     over the same role and search, so each tile equals its tab's total."""
-    form = form_services.form_for(user, form_id, access.RESPONSES_VIEW_LEVEL)
+    from app.appraisals.leads import services as lead_reviews
+    form = db.session.get(AppraisalForm, form_id)
+    as_lead = form is not None and lead_reviews.leads_project(user, form.project)
+    if not as_lead:
+        form = form_services.form_for(user, form_id, access.RESPONSES_VIEW_LEVEL)
     people = _people(form, args)
+    if as_lead:
+        people = people.filter(lead_reviews.team_filter(user))
     rows = _in_tab(people, args.get("filter", "all"))
     total = rows.count()
     page, page_size = args.get("page", 1), args.get("page_size", 25)
@@ -391,9 +399,10 @@ def list_responses(user, form_id, args):
     # Remind and Extend deadline: a manager of the project, while the form is out.
     manages_deadlines = form.status == "sent" and access.manages_deadlines(user, form.project)
     items = [{**serialize_response_row(assignment, user, now),
-              "canRemind": manages_deadlines and deadlines.can_remind(assignment, now)} for assignment in assignments]
+              "canRemind": manages_deadlines and deadlines.can_remind(assignment, now),
+              **lead_reviews.row_fields(assignment, user, as_lead)} for assignment in assignments]
     return {"items": items, "total": total, "page": page, "pageSize": page_size,
-            "counts": _counts(people), "roles": _form_roles(form), "canManageDeadlines": manages_deadlines}
+            "counts": _counts(people), "roles": _form_roles(form), "canManageDeadlines": manages_deadlines, "asLead": as_lead}
 
 
 def waiting_for_manager_count(user):

@@ -149,6 +149,16 @@ def _checked(data, items):
         abort(422, message="Some of the review could not be saved.", data={"errors": errors})
 
 
+def check_review_keys(data, items):
+    """422 when a rating or comment is for something not rated on this form, or a rating is not 1 to 5 (any reviewer)."""
+    _checked(data, items)
+
+
+def merged(current, changes):
+    """`current` ratings or comments with `changes` applied per key (null or blank clears one)."""
+    return _merged(current, changes)
+
+
 def _merged(current, changes):
     merged = dict(current or {})
     for key, value in changes.items():
@@ -160,7 +170,11 @@ def _merged(current, changes):
 
 
 def save_review(user, assignment_id, data):
-    """Save part of the manager's review as a draft; nobody but viewers of the project sees it until finalised."""
+    """Save part of the manager's review as a draft; nobody but viewers of the project sees it until finalised. The
+    assignment's lead saves their own review through the same call."""
+    from app.appraisals.leads import services as lead_reviews
+    if lead_reviews.is_lead_caller(user, assignment_id):
+        return lead_reviews.save(user, assignment_id, data)
     now = form_services.india_now()
     assignment = _locked_for_manager(user, assignment_id)
     if assignment.status not in DRAFT_STATUSES:

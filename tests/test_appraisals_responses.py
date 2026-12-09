@@ -148,14 +148,14 @@ def test_counts_cover_every_status(app, world):
     client = login(app, world, "manager")
     data = responses(client, every_status_form(client, world))
     assert data["counts"] == {"sent": 10, "notSubmitted": 2, "waitingForReview": 4, "changesRequested": 1,
-                              "finalised": 2}
+                              "finalised": 2, "withLead": 1, "leadReviewed": 1}
 
 
 def test_a_form_nobody_has_answered_counts_everyone_as_not_submitted(app, world):
     client = login(app, world, "manager")
     data = responses(client, sent_form(client, world, ["not_started", "in_progress", "qc"]))
     assert data["counts"] == {"sent": 3, "notSubmitted": 3, "waitingForReview": 0, "changesRequested": 0,
-                              "finalised": 0}
+                              "finalised": 0, "withLead": 0, "leadReviewed": 0}
 
 
 # ---- filter tabs -------------------------------------------------------------
@@ -198,7 +198,7 @@ def test_the_role_filter_narrows_rows_and_counts(app, world):
     data = responses(client, form, f"?roleId={world['roles']['qc'].id}")
     assert names(data, world) == ["qc"]
     assert data["counts"] == {"sent": 1, "notSubmitted": 0, "waitingForReview": 1, "changesRequested": 0,
-                              "finalised": 0}
+                              "finalised": 0, "withLead": 0, "leadReviewed": 0}
 
 
 def test_the_role_filter_offers_each_role_on_the_form(app, world):
@@ -238,7 +238,7 @@ def test_tab_role_and_search_combine_and_counts_follow_role_and_search(app, worl
     data = responses(client, form, f"?filter=finalised&roleId={world['roles']['coder'].id}&search=ack")
     assert names(data, world) == ["acknowledged"]
     assert data["counts"] == {"sent": 1, "notSubmitted": 0, "waitingForReview": 0, "changesRequested": 0,
-                              "finalised": 1}
+                              "finalised": 1, "withLead": 0, "leadReviewed": 0}
 
 
 def test_a_filter_with_nobody_in_it_is_empty(app, world):
@@ -282,7 +282,7 @@ def test_a_row_shows_the_person_role_status_and_submission(app, world):
         "id": assignment.id, "employeeId": coder.id, "name": f"Rsp submitted{world['token']}", "empId": coder.emp_id,
         "roleId": world["roles"]["coder"].id, "role": world["roles"]["coder"].title,
         "status": "submitted", "displayStatus": "submitted", "submittedAt": "2026-12-09T11:30:00+05:30",
-        "deadline": "2026-12-18T23:59:00+05:30", "canOpen": True, "canReview": True, "canRemind": False,
+        "deadline": "2026-12-18T23:59:00+05:30", "canOpen": True, "canReview": True, "canRemind": False, "lead": None,
     }
     waiting = rows[world["users"]["not_started"].id]
     assert waiting["submittedAt"] is None and waiting["canOpen"] is False and waiting["canReview"] is False
@@ -333,11 +333,17 @@ def test_a_second_manager_of_the_project_sees_the_list(app, world):
     assert responses(login(app, world, "second_manager"), form)["total"] == 10
 
 
-@pytest.mark.parametrize("name", ["other_manager", "lead", "admin", "super_admin", "submitted"])
+@pytest.mark.parametrize("name", ["other_manager", "admin", "super_admin", "submitted"])
 def test_anyone_but_a_manager_of_the_project_is_refused(app, world, name):
     form = sent_form(login(app, world, "manager"), world, ["submitted"])
     status, body = login(app, world, name).get(f"/api/appraisals/forms/{form['id']}/assignments")
     assert status == 403, body
+
+
+def test_a_lead_of_the_project_gets_only_their_team_which_here_is_nobody(app, world):
+    form = sent_form(login(app, world, "manager"), world, ["submitted"])
+    data = responses(login(app, world, "lead"), form)
+    assert data["asLead"] is True and data["items"] == [] and data["counts"]["sent"] == 0
 
 
 def test_an_unknown_form_is_not_found(app, world):

@@ -133,10 +133,11 @@ def can_share_templates(user):
 
 # ---- assignments ---------------------------------------------------------------
 
-def assignment_access(user, assignment_id):
+def assignment_access(user, assignment_id, allow_lead=False):
     """(assignment, is_assignee) for someone who may open the assignment: the assignee, or anyone who may
-    view the project's forms (manager, any grant, Super Admin). Aborts 404 for an unknown assignment and
-    403 for anyone else. What a viewer is shown is decided by the visibility rules, not here."""
+    view the project's forms (manager, any grant, Super Admin), or, only when `allow_lead`, its lead once it is
+    submitted (see `reads_as_lead`). Aborts 404 for an unknown assignment and 403 for anyone else. What a viewer
+    is shown is decided by the visibility rules, not here."""
     from app.appraisals.assignments.models import AppraisalAssignment
     assignment = db.session.get(AppraisalAssignment, assignment_id)
     if assignment is None:
@@ -145,7 +146,19 @@ def assignment_access(user, assignment_id):
         return assignment, True
     if level_satisfies(project_level(user, assignment.project), FORM_VIEW_LEVEL):
         return assignment, False
+    if allow_lead and reads_as_lead(user, assignment):
+        return assignment, False
     abort(403, message="You don't have access to this appraisal.")
+
+
+def reads_as_lead(user, assignment):
+    """True when `user` opens the assignment as its lead: the lead recorded at its first submission, not its assignee
+    and not a viewer of the project. A lead sees only the lead's view (never the manager's review, admin comments or
+    offshore reviews), so callers that admit a lead must shape what they return with this."""
+    from app.appraisals.assignments.models import NOT_SUBMITTED_STATUSES
+    return (assignment.lead_id is not None and assignment.lead_id == user.id and assignment.employee_id != user.id
+            and assignment.status not in NOT_SUBMITTED_STATUSES
+            and not level_satisfies(project_level(user, assignment.project), FORM_VIEW_LEVEL))
 
 
 def require_assignee(user, assignment_id):
@@ -164,7 +177,7 @@ def require_file_viewer(user, file):
     are seen after submission). Aborts 403 otherwise, and 403 for anyone who may not open the assignment."""
     from app.appraisals.answers import services as answers
     from app.appraisals.files.services import is_referenced
-    assignment, is_assignee = assignment_access(user, file.assignment_id)
+    assignment, is_assignee = assignment_access(user, file.assignment_id, allow_lead=True)
     if is_assignee:
         return assignment
     version = answers.submitted_version(assignment)

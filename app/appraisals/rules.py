@@ -335,3 +335,23 @@ def finalise_checks(questions, answers, review, feedback_count, status):
     if status == "with_lead":
         checks.append(_check("with_lead", "This appraisal is still with the lead. You can finalise once they send their review."))
     return checks
+
+
+def _plural(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def lead_send_checks(questions, answers, review):
+    """What still stops a lead sending their review to the manager (spec, section 7, "Lead can send when"): every
+    rating item rated and every flagged gap commented on. The summary is optional and extreme ratings need no comment.
+    Same shape as `finalise_checks`."""
+    ratings, comments = review.get("ratings") or {}, review.get("comments") or {}
+    checks = []
+    unrated = unrated_items(rating_items(questions), ratings)
+    if unrated:
+        checks.append(_check("unrated", f"Rate {_plural(len(unrated), 'more item')} before sending.", unrated))
+    gaps = gap_questions(questions, answers, ratings, comments)
+    if gaps:
+        checks.append(_check("gap_comment", f"Add a comment on {_plural(len(gaps), 'question')} where your rating is 2 or more away "
+                                            "from the self-rating.", gaps))
+    return checks
