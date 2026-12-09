@@ -193,14 +193,6 @@ def test_a_question_keeps_its_key_when_it_moves_to_another_section(app, world):
     assert [(s["key"], [q["key"] for q in s["questions"]]) for s in sections] == [("s_two", ["q_1"])]
 
 
-def test_question_types_the_builder_cannot_save_yet_are_refused(app, world):
-    client = login(app, world, "manager")
-    form = create_form(client, world["coding"])
-    status, body = save(client, form, document_for(form, [
-        {"key": "s_1", "questions": [question("q_1", "Rate yourself", "rating")]}]))
-    assert status == 422, body
-
-
 # ---- list and delete ---------------------------------------------------------
 
 def test_the_forms_list_shows_the_projects_forms(app, world):

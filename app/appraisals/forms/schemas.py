@@ -1,9 +1,10 @@
-from marshmallow import Schema, ValidationError, fields, validate, validates_schema
+from marshmallow import Schema, ValidationError, fields, post_load, validate, validates_schema
 
-from app.appraisals.forms.models import ANSWERED_BY, FORM_SOURCES, FORM_STATUSES
+from app.appraisals.forms.models import ANSWERED_BY, FORM_SOURCES, FORM_STATUSES, QUESTION_TYPES
+from app.appraisals.forms.question_settings import clean_settings
 
-# Question types the builder can save so far; the rest of QUESTION_TYPES join as their settings are supported.
-BUILDER_QUESTION_TYPES = ("short", "long")
+# Question types the builder can save: every type, each with its own settings schema.
+BUILDER_QUESTION_TYPES = QUESTION_TYPES
 KEY = validate.Length(min=1, max=64)
 
 
@@ -34,6 +35,19 @@ class QuestionDocumentSchema(Schema):
     weight = fields.Integer(load_default=1, validate=validate.Range(min=0, max=100))
     settings = fields.Dict(keys=fields.String(), load_default=dict)
     condition = fields.Dict(keys=fields.String(), load_default=None, allow_none=True)
+
+    @validates_schema(skip_on_field_errors=False)
+    def settings_fit_the_type(self, data, **_kwargs):
+        if data.get("type") in BUILDER_QUESTION_TYPES and "settings" in data:
+            try:
+                clean_settings(data["type"], data["settings"])
+            except ValidationError as error:
+                raise ValidationError({"settings": error.messages}) from error
+
+    @post_load
+    def store_clean_settings(self, data, **_kwargs):
+        data["settings"] = clean_settings(data["type"], data["settings"])
+        return data
 
 
 class SectionDocumentSchema(Schema):
