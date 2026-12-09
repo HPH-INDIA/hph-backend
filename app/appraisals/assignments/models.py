@@ -24,10 +24,20 @@ ASSIGNMENT_STATUSES = (NOT_STARTED, IN_PROGRESS, SUBMITTED, WITH_LEAD, LEAD_REVI
 OVERDUE_ABLE_STATUSES = (NOT_STARTED, IN_PROGRESS, CHANGES_REQUESTED)
 # Statuses that mean the person has not yet submitted; every other status counts as submitted.
 NOT_SUBMITTED_STATUSES = (NOT_STARTED, IN_PROGRESS)
+# Submitted responses the manager can act on now (review, request changes, finalise).
+WAITING_FOR_MANAGER_STATUSES = (SUBMITTED, LEAD_REVIEWED, RESUBMITTED)
+FINALISED_STATUSES = (FINALISED, ACKNOWLEDGED)
+# Shown in place of the stored status when `is_overdue`; never stored.
+OVERDUE = "overdue"
 
 
 def is_overdue(status, deadline, now):
     return status in OVERDUE_ABLE_STATUSES and deadline is not None and now > deadline
+
+
+def display_status(status, deadline, now):
+    """The status to show: "overdue" when `is_overdue`, else the stored status."""
+    return OVERDUE if is_overdue(status, deadline, now) else status
 
 
 def _in(column, values):
