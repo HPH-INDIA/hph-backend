@@ -154,3 +154,20 @@ def require_assignee(user, assignment_id):
     if not is_assignee:
         abort(403, message="Only the person this appraisal was sent to can answer it.")
     return assignment
+
+
+# ---- files ---------------------------------------------------------------------
+
+def require_file_viewer(user, file):
+    """The file's assignment, when `user` may open the file: the assignee always; anyone else who may open the
+    assignment only when the submitted answers they see refer to the file (the spec's visibility table: answers
+    are seen after submission). Aborts 403 otherwise, and 403 for anyone who may not open the assignment."""
+    from app.appraisals.answers import services as answers
+    from app.appraisals.files.services import is_referenced
+    assignment, is_assignee = assignment_access(user, file.assignment_id)
+    if is_assignee:
+        return assignment
+    version = answers.submitted_version(assignment)
+    if version is None or not is_referenced(file, answers.answers_in_force(assignment, version)[0]):
+        abort(403, message="You don't have access to this file.")
+    return assignment

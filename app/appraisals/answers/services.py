@@ -8,10 +8,6 @@ from app.appraisals.answers.models import AppraisalAnswer
 from app.appraisals.assignments.models import CHANGES_REQUESTED
 from app.extensions import db
 
-# Types the employee cannot answer on the fill page yet; a mandatory one does not block submission.
-NOT_YET_ANSWERABLE = ("file",)
-
-
 def employee_questions(form):
     """The form's employee-answered questions, in section order then question order."""
     return [question for section in form.sections for question in section.questions if question.answered_by == "employee"]
@@ -67,6 +63,5 @@ def missing(questions, values):
     return {
         question.key: [rules.mandatory_message(question.type, question.settings)]
         for question, required in visible_and_required(questions, values)
-        if required and question.type not in NOT_YET_ANSWERABLE
-        and not rules.answered(question.type, question.settings, values.get(question.key))
+        if required and not rules.answered(question.type, question.settings, values.get(question.key))
     }

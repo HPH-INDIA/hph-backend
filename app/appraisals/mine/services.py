@@ -12,6 +12,7 @@ from app.appraisals.answers.shapes import AnswerError, check_answer
 from app.appraisals.assignments.models import (IN_PROGRESS, LEAD_REVIEWED, NOT_STARTED, RESUBMITTED, SUBMITTED, WITH_LEAD,
                                                AppraisalAssignment, is_overdue)
 from app.appraisals.events import services as events
+from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
 from app.extensions import db
@@ -133,13 +134,31 @@ def _writable(user, assignment_id, now):
     return assignment
 
 
+def mark_started(user, assignment):
+    """The first saved answer moves the assignment from Not started to In progress, once."""
+    if assignment.status == NOT_STARTED:
+        assignment.status = IN_PROGRESS
+        events.record("answers_started", user, project=assignment.project_id, form=assignment.form_id,
+                      assignment=assignment, details={"version": assignment.answer_version})
+
+
+def writable(user, assignment_id, now):
+    """The assignment locked for writing, when `user` is its assignee and it is open before its deadline."""
+    return _writable(user, assignment_id, now)
+
+
+def open_questions(assignment):
+    """{key: question} of the employee questions the assignee may answer now."""
+    return {question.key: question for question in _open_questions(assignment, answers.employee_questions(assignment.form))}
+
+
 def save_answers(user, assignment_id, incoming):
     """Save a partial set of answers keyed by question key; null clears one. The whole save is refused,
     with a message per question, when any answer is for a question not open to the employee or of the
     wrong shape."""
     now = form_services.india_now()
     assignment = _writable(user, assignment_id, now)
-    open_by_key = {question.key: question for question in _open_questions(assignment, answers.employee_questions(assignment.form))}
+    open_by_key = open_questions(assignment)
     errors, accepted = {}, []
     for key, value in incoming.items():
         question = open_by_key.get(key)
@@ -148,6 +167,8 @@ def save_answers(user, assignment_id, incoming):
             continue
         try:
             check_answer(question, value)
+            if question.type == "file":
+                value = file_services.file_answer(assignment, question, value)
         except AnswerError as error:
             errors[key] = [str(error)]
             continue
@@ -156,10 +177,7 @@ def save_answers(user, assignment_id, incoming):
         abort(422, message="Some answers could not be saved.", data={"errors": errors})
     if accepted:
         answers.save_draft(assignment, accepted, now)
-        if assignment.status == NOT_STARTED:
-            assignment.status = IN_PROGRESS
-            events.record("answers_started", user, project=assignment.project_id, form=assignment.form_id,
-                          assignment=assignment, details={"version": assignment.answer_version})
+        mark_started(user, assignment)
     db.session.commit()
     return {"savedAt": _india_iso(now), "status": _employee_status(assignment)}
 

@@ -25,3 +25,4 @@ from app.appraisals.templates import routes as templates_routes  # noqa: E402,F4
 from app.appraisals.assignments import routes as assignments_routes  # noqa: E402,F401
 from app.appraisals.mine import routes as mine_routes  # noqa: E402,F401
 from app.appraisals.deadlines import routes as deadlines_routes  # noqa: E402,F401
+from app.appraisals.files import routes as files_routes  # noqa: E402,F401
