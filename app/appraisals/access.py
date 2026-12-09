@@ -193,3 +193,38 @@ def require_manager_reviewer(user, assignment_id):
     if not can_write_manager_review(user, assignment):
         abort(403, message="Only a manager of this project can review and finalise appraisals.")
     return assignment
+
+
+# ---- offshore ------------------------------------------------------------------
+
+def can_see_offshore_reviews(user, project):
+    """Offshore reviews of `project` (the card, its shares and the Responses column): a viewer of the project
+    (manager, any grant, Super Admin); never a lead."""
+    return level_satisfies(project_level(user, project), FORM_VIEW_LEVEL)
+
+
+def offshore_reviews_visible(user, assignment, is_assignee):
+    """Offshore reviews of one assignment: `can_see_offshore_reviews`, and never for the employee it belongs to."""
+    return not is_assignee and can_see_offshore_reviews(user, assignment.project)
+
+
+def can_share_offshore(user, project):
+    """Sharing with an offshore reviewer, resending and revoking: whoever may build the project's forms (a manager,
+    and an admin with Create once the build level allows it)."""
+    return can_build_forms(user, project)
+
+
+def require_offshore_viewer(user, assignment_id):
+    """The assignment, when `user` may see its offshore reviews; 404 / 403 otherwise."""
+    assignment, is_assignee = assignment_access(user, assignment_id)
+    if not offshore_reviews_visible(user, assignment, is_assignee):
+        abort(403, message="You don't have access to this appraisal's offshore reviews.")
+    return assignment
+
+
+def require_offshore_sharer(user, assignment_id):
+    """The assignment, when `user` may share it with offshore reviewers and manage their links; 404 / 403 otherwise."""
+    assignment = require_offshore_viewer(user, assignment_id)
+    if not can_share_offshore(user, assignment.project):
+        abort(403, message="Only the manager or an admin with Create access can share with offshore reviewers.")
+    return assignment

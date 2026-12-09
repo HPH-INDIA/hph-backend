@@ -13,6 +13,7 @@ from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.offshore import services as offshore
 from app.extensions import db
 from app.roles.models import Role, RoleType
 from app.users.models import User
@@ -392,6 +393,7 @@ def list_responses(user, form_id, args):
     manages_deadlines = form.status == "sent" and access.manages_deadlines(user, form.project)
     items = [{**serialize_response_row(assignment, user, now),
               "canRemind": manages_deadlines and deadlines.can_remind(assignment, now)} for assignment in assignments]
+    offshore.add_response_counts(user, form, items)
     return {"items": items, "total": total, "page": page, "pageSize": page_size,
             "counts": _counts(people), "roles": _form_roles(form), "canManageDeadlines": manages_deadlines}
 

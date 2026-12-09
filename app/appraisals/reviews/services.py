@@ -12,6 +12,7 @@ from app.appraisals.answers import services as answers
 from app.appraisals.assignments.models import FINALISED, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.offshore import services as offshore
 from app.appraisals.reviews.models import MANAGER, AppraisalFeedbackPoint, AppraisalReview
 from app.extensions import db
 from app.users.models import User
@@ -214,5 +215,6 @@ def finalise(user, assignment_id):
     assignment.finalised_by_id = user.id
     events.record("appraisal_finalised", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
                   details={"overallRating": review.overall_rating, "suggestedScore": review.suggested_score})
+    offshore.revoke_unsubmitted(assignment, offshore.REVOKED_ON_FINALISE)
     db.session.commit()
     return mine.get_assignment(user, assignment.id), _name(assignment.employee)

@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ reviewer_name }},
+
+{{ sender_name }} has asked you to review an appraisal. You do not need a portal account: open the link below and confirm the one-time code we email you.
+
+Open the review: {{ link }}
+
+The link expires on {{ expires }} and accepts one response. Please do not forward it.
