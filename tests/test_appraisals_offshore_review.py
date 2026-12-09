@@ -344,6 +344,10 @@ FORM_KEYS = {"title", "period"}
 SECTION_KEYS = {"key", "title", "description", "questions"}
 QUESTION_KEYS = {"key", "type", "label", "helpText", "settings"}
 FILE_KEYS = {"name"}
+# Added only when the form has questions answered by the offshore reviewer: those questions, from every section, each
+# with what the page needs to ask and check it (see tests/test_appraisals_answered_by.py).
+REVIEWER_VIEW_KEYS = VIEW_KEYS | {"reviewerQuestions"}
+REVIEWER_QUESTION_KEYS = QUESTION_KEYS | {"mandatory", "condition", "section"}
 
 
 def test_the_view_holds_only_the_allowed_keys_and_the_shared_sections(app, shared, world):

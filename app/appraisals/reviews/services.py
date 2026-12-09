@@ -9,6 +9,7 @@ from flask_smorest import abort
 
 from app.appraisals import access, rules
 from app.appraisals.answers import services as answers
+from app.appraisals.answers.shapes import AnswerError, check_answer
 from app.appraisals.assignments.models import FINALISED, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
@@ -26,6 +27,7 @@ STILL_WITH_LEAD = "This appraisal is still with the lead."
 CHECKS_UNMET = "Complete the review before finalising."
 NOT_RATED = "This is not something you rate on this form."
 RATING_RANGE = f"Give a whole number from 1 to {rules.REVIEW_SCALE}."
+NOT_A_MANAGER_QUESTION = "This is not a question for the manager on this form."
 
 
 def _india_iso(value):
@@ -56,6 +58,59 @@ def submitted_answers(assignment):
     return answers.answers_in_force(assignment, version)[0] if version is not None else {}
 
 
+# ---- the manager's own questions --------------------------------------------------------------
+
+def manager_answers(assignment):
+    """The manager's answers to manager-answered questions ({key: value}), as saved with the review; {} before the
+    employee first submits."""
+    version = answers.submitted_version(assignment)
+    if version is None:
+        return {}
+    return answers.answers_in_force(assignment, version, answered_by=answers.MANAGER)[0]
+
+
+def visible_manager_questions(form, values, manager_values):
+    """The manager-answered questions that show given both sets of answers, as the form serialises them. Their
+    conditions are about manager questions, so `manager_values` decide them."""
+    return [form_services.serialize_question(question) for question, _ in
+            answers.visible_and_required(answers.questions_answered_by(form, answers.MANAGER), {**values, **manager_values})]
+
+
+def _manager_block(assignment, manager_values):
+    """`managerAnswers` for the assignment view: every manager-answered question with its section key (the browser
+    applies conditions as the manager types), and the answers; None when the form has none."""
+    questions = answers.questions_answered_by(assignment.form, answers.MANAGER)
+    if not questions:
+        return None
+    return {"questions": [{**form_services.serialize_question(question), "section": question.section.key}
+                          for question in questions],
+            "answers": manager_values}
+
+
+def _with_manager_block(view, assignment, manager_values):
+    block = _manager_block(assignment, manager_values)
+    return {**view, "managerAnswers": block} if block is not None else view
+
+
+def _checked_answers(assignment, incoming):
+    """(accepted [(question, value)], errors {"answers.<key>": [message]}) for the manager's answers, each checked
+    against its question by the same per-type check as an employee answer."""
+    by_key = {question.key: question for question in answers.questions_answered_by(assignment.form, answers.MANAGER)}
+    accepted, errors = [], {}
+    for key, value in incoming.items():
+        question = by_key.get(key)
+        if question is None:
+            errors[f"answers.{key}"] = [NOT_A_MANAGER_QUESTION]
+            continue
+        try:
+            check_answer(question, value)
+        except AnswerError as error:
+            errors[f"answers.{key}"] = [str(error)]
+            continue
+        accepted.append((question, value))
+    return accepted, errors
+
+
 # ---- reading -----------------------------------------------------------------------------
 
 def _review(assignment, kind):
@@ -75,9 +130,11 @@ def _review_fields(review):
             "overallRating": review.overall_rating, "overallReason": review.overall_reason}
 
 
-def finalise_checks(assignment, review, feedback_count, values):
-    return rules.finalise_checks(review_questions(assignment.form, values), values, _review_fields(review), feedback_count,
-                                 assignment.status)
+def finalise_checks(assignment, review, feedback_count, values, manager_values=None):
+    manager_values = manager_answers(assignment) if manager_values is None else manager_values
+    return rules.finalise_checks(review_questions(assignment.form, values), values,
+                                 {**_review_fields(review), "answers": manager_values}, feedback_count, assignment.status,
+                                 visible_manager_questions(assignment.form, values, manager_values))
 
 
 def _serialize_manager_review(assignment, review, feedback, values, for_employee):
@@ -107,17 +164,19 @@ def for_viewer(user, assignment, is_assignee):
     the manager's review and what still stops finalising; for the employee, the manager's review once finalised."""
     if not access.manager_review_visible(assignment, is_assignee):
         return {}
-    values = submitted_answers(assignment)
+    values, manager_values = submitted_answers(assignment), manager_answers(assignment)
     review, feedback = _review(assignment, MANAGER), _feedback(assignment)
     if is_assignee:
-        return {"review": _serialize_manager_review(assignment, review, feedback, values, for_employee=True)}
+        return _with_manager_block(
+            {"review": _serialize_manager_review(assignment, review, feedback, values, for_employee=True)},
+            assignment, manager_values)
     employee = assignment.employee
-    return {
+    return _with_manager_block({
         "employee": {"id": employee.id, "name": _name(employee), "empId": employee.emp_id, "role": assignment.role_title},
         "canReview": access.can_write_manager_review(user, assignment) and assignment.status in DRAFT_STATUSES,
         "review": _serialize_manager_review(assignment, review, feedback, values, for_employee=False),
-        "finaliseChecks": finalise_checks(assignment, review, len(feedback), values),
-    }
+        "finaliseChecks": finalise_checks(assignment, review, len(feedback), values, manager_values),
+    }, assignment, manager_values)
 
 
 # ---- saving a draft ------------------------------------------------------------------------
@@ -132,12 +191,12 @@ def _valid_rating(value):
     return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= rules.REVIEW_SCALE
 
 
-def _checked(data, items):
+def _checked(data, items, errors=None):
     """422 with a message per field when a rating or comment is for something not rated on this form, or a rating
-    is not a whole number from 1 to 5."""
+    is not a whole number from 1 to 5 (plus any `errors` already found)."""
     item_keys = {item.key for item in items}
     question_keys = {item.question_key for item in items}
-    errors = {}
+    errors = dict(errors or {})
     for key, value in (data.get("ratings") or {}).items():
         if key not in item_keys:
             errors[f"ratings.{key}"] = [NOT_RATED]
@@ -180,7 +239,10 @@ def save_review(user, assignment_id, data):
     assignment = _locked_for_manager(user, assignment_id)
     if assignment.status not in DRAFT_STATUSES:
         abort(409, message=NOT_REVIEWABLE)
-    _checked(data, rating_items(assignment.form, submitted_answers(assignment)))
+    accepted, answer_errors = _checked_answers(assignment, data.get("answers") or {})
+    _checked(data, rating_items(assignment.form, submitted_answers(assignment)), answer_errors)
+    if accepted:
+        answers.save_draft(assignment, accepted, now)
     review = _review(assignment, MANAGER)
     if review is None:
         review = AppraisalReview(assignment_id=assignment.id, kind=MANAGER, ratings={}, comments={})

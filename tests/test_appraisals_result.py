@@ -21,6 +21,8 @@ EMPLOYEE_KEYS = {"id", "formId", "title", "period", "sentBy", "sentAt", "deadlin
                  "changeRequest"}
 # Once finalised the manager's review is added, with only these parts.
 EMPLOYEE_REVIEW_KEYS = {"ratings", "comments", "summary", "overallRating", "feedback", "savedAt", "finalisedAt", "finalisedBy"}
+# Once finalised (and acknowledged) the manager's answers to manager-answered questions are added too; never before.
+FINALISED_KEYS = EMPLOYEE_KEYS | {"review", "managerAnswers"}
 FEEDBACK_KEYS = {"kind", "text", "dueDate"}
 LIST_KEYS = {"id", "formId", "title", "period", "sentBy", "sentAt", "deadline", "daysLeft", "daysLeftLabel", "overdue",
              "status", "submittedAt", "finalisedAt", "overallRating", "acknowledgedAt"}
@@ -58,7 +60,8 @@ def test_before_finalisation_the_employee_reads_only_their_own_answers(app, worl
     assert set(data) <= EMPLOYEE_KEYS, set(data) - EMPLOYEE_KEYS
     assert (data["overallRating"], data["finalisedAt"], data["acknowledgement"], data["canAcknowledge"]) == (None, None, None, False)
     text = json.dumps(data)
-    for secret in (REVIEW["summary"], PRIVATE_REASON, "Owns the audit backlog", "A clear step up this quarter."):
+    for secret in (REVIEW["summary"], PRIVATE_REASON, "Owns the audit backlog", "A clear step up this quarter.",
+                   COMPLETE["answers"]["q_notes"]):
         assert secret not in text, (stored, secret)
     item = my_list_item(finalised["employee"], finalised["id"])
     assert set(item) <= LIST_KEYS and item["overallRating"] is None and item["finalisedAt"] is None
@@ -66,7 +69,8 @@ def test_before_finalisation_the_employee_reads_only_their_own_answers(app, worl
 
 def test_once_finalised_the_employee_reads_the_managers_review_and_nothing_else(app, world, finalised):
     data = view(finalised["employee"], finalised["id"])
-    assert set(data) <= EMPLOYEE_KEYS | {"review"}, set(data) - EMPLOYEE_KEYS
+    assert set(data) <= FINALISED_KEYS, set(data) - FINALISED_KEYS
+    assert data["managerAnswers"]["answers"] == COMPLETE["answers"]
     assert set(data["review"]) <= EMPLOYEE_REVIEW_KEYS, set(data["review"]) - EMPLOYEE_REVIEW_KEYS
     assert all(set(point) <= FEEDBACK_KEYS for point in data["review"]["feedback"])
     review = data["review"]
@@ -97,7 +101,8 @@ def test_acknowledging_sets_the_status_date_and_comment_and_records_an_event(app
     assert data["status"] == "acknowledged" and data["canAcknowledge"] is False
     assert data["acknowledgement"] == {"at": "2026-12-10T10:00:00+05:30", "comment": "Thanks, agreed on the speed goal."}
     assert data["acknowledgedAt"] == "2026-12-10T10:00:00+05:30"
-    assert set(data) <= EMPLOYEE_KEYS | {"review"}
+    assert set(data) <= FINALISED_KEYS
+    assert data["managerAnswers"]["answers"] == COMPLETE["answers"]
     assert data["review"]["summary"] == COMPLETE["summary"]
     event = AppraisalEvent.query.filter_by(assignment_id=finalised["id"], action="appraisal_acknowledged").one()
     assert event.actor_id == world["users"]["coder_a"].id

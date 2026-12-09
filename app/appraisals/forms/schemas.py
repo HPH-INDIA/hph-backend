@@ -55,6 +55,12 @@ class QuestionDocumentSchema(Schema):
             except ValidationError as error:
                 raise ValidationError({"settings": error.messages}) from error
 
+    @validates_schema
+    def only_the_employee_uploads_files(self, data, **_kwargs):
+        # Files are attached by the assignee only, so nobody else could ever answer a file question.
+        if data.get("type") == "file" and data.get("answered_by", "employee") != "employee":
+            raise ValidationError("Only the employee can answer a file upload question.", "answeredBy")
+
     @post_load
     def store_clean_settings(self, data, **_kwargs):
         data["settings"] = clean_settings(data["type"], data["settings"])

@@ -113,7 +113,8 @@ def test_gap(case):
 @cases("finaliseChecks")
 def test_finalise_checks(case):
     given = case["input"]
-    checks = rules.finalise_checks(given["questions"], given["answers"], given["review"], given["feedbackCount"], given["status"])
+    checks = rules.finalise_checks(given["questions"], given["answers"], given["review"], given["feedbackCount"], given["status"],
+                                   given.get("managerQuestions", []))
     assert checks == case["expected"]
 
 

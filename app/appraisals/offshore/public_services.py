@@ -35,8 +35,9 @@ from app.appraisals import rules
 from app.appraisals.answers import services as answers
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.answers.shapes import AnswerError, check_answer
 from app.appraisals.offshore.models import (EXPIRED, LIVE_STATUSES, RECOMMENDATIONS, REVOKED, SUBMITTED,
-                                            AppraisalOffshoreShare, share_status)
+                                            AppraisalOffshoreAnswer, AppraisalOffshoreShare, share_status)
 from app.appraisals.offshore.services import token_hash
 from app.extensions import db
 from app.mailing.tasks import send_email_task
@@ -68,6 +69,7 @@ RATING_NEEDED = "Give an overall rating from 1 to 5."
 STRENGTHS_NEEDED = "Write the strengths you observed."
 TOO_LONG = f"Keep it to {MAX_TEXT} characters."
 UNKNOWN_RECOMMENDATION = "Choose a recommendation from the list."
+NOT_A_REVIEWER_QUESTION = "This is not a question for you on this form."
 
 
 # ---- the generic answer and reading the share ------------------------------------------------
@@ -257,9 +259,17 @@ def _answer(question, value):
     return value
 
 
+def _reviewer_question(question):
+    """A question addressed to the reviewer: what the page needs to ask it, check it and apply its condition. Its
+    section is given by key only, so the titles of sections not shared stay private."""
+    return {**_question(question), "mandatory": question.mandatory, "condition": question.condition,
+            "section": question.section.key}
+
+
 def shared_content(share):
     """The allow-list of what the reviewer reads: who shared it, the project, the employee, the form's title and
-    period, and the employee's submitted answers in the shared sections only. Nothing else is ever added here."""
+    period, the employee's submitted answers in the shared sections only, and the questions addressed to the reviewer
+    (from every section, when the form has any). Nothing else is ever added here."""
     assignment = share.assignment
     form = assignment.form
     version = answers.submitted_version(assignment)
@@ -276,7 +286,7 @@ def shared_content(share):
         for question in questions:
             if question.key in values:
                 given[question.key] = _answer(question, values[question.key])
-    return {
+    content = {
         "sharedBy": _name(share.shared_by),
         "project": assignment.project.name,
         "employee": _name(assignment.employee),
@@ -286,6 +296,10 @@ def shared_content(share):
         "answers": given,
         "expiresAt": _india_iso(share.expires_at),
     }
+    reviewer_questions = answers.questions_answered_by(form, answers.OFFSHORE)
+    if reviewer_questions:
+        content["reviewerQuestions"] = [_reviewer_question(question) for question in reviewer_questions]
+    return content
 
 
 def read_review(body):
@@ -301,6 +315,13 @@ def _text(value):
 
 def review_fields(data):
     """The four review fields, checked; each problem has its own message."""
+    fields, errors = _review_fields_and_errors(data)
+    if errors:
+        abort(422, message=REVIEW_PROBLEMS, data={"errors": errors})
+    return fields
+
+
+def _review_fields_and_errors(data):
     errors = {}
     rating = data.get("rating")
     if not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 5:
@@ -315,16 +336,46 @@ def review_fields(data):
     recommendation = data.get("recommendation") or None
     if recommendation is not None and recommendation not in RECOMMENDATIONS:
         errors["recommendation"] = [UNKNOWN_RECOMMENDATION]
-    if errors:
-        abort(422, message=REVIEW_PROBLEMS, data={"errors": errors})
     return {"rating": rating, "strengths": strengths, "improvements": improvements or None,
-            "recommendation": recommendation}
+            "recommendation": recommendation}, errors
+
+
+def reviewer_answers(share, data):
+    """[(question, value)] of the reviewer's answers to the questions addressed to them, each checked against its
+    question by the same per-type check as an employee answer; every visible mandatory one must be answered. 422 at
+    ``answers.<key>`` (with any problem in the four fields) otherwise."""
+    questions = answers.questions_answered_by(share.assignment.form, answers.OFFSHORE)
+    incoming = data.get("answers")
+    incoming = incoming if isinstance(incoming, dict) else {}
+    by_key = {question.key: question for question in questions}
+    accepted, errors, values = [], {}, {}
+    for key, value in incoming.items():
+        question = by_key.get(key)
+        if question is None:
+            errors[f"answers.{key}"] = [NOT_A_REVIEWER_QUESTION]
+            continue
+        try:
+            check_answer(question, value)
+        except AnswerError as error:
+            errors[f"answers.{key}"] = [str(error)]
+            continue
+        if value is not None:
+            accepted.append((question, value))
+            values[key] = value
+    for key, messages in answers.missing(questions, values).items():
+        errors.setdefault(f"answers.{key}", messages)
+    shown = {question.key for question, _ in answers.visible_and_required(questions, values)}
+    return [(question, value) for question, value in accepted if question.key in shown], errors
 
 
 def submit_review(body):
-    """Store the review. The submitted time is set by one conditional update that succeeds only while it is still
-    empty and the share is neither revoked nor expired, so of two submits only one is stored."""
+    """Store the review, with the reviewer's answers to the questions addressed to them. The submitted time is set by
+    one conditional update that succeeds only while it is still empty and the share is neither revoked nor expired, so
+    of two submits only one is stored; the answers are written in the same transaction."""
     share, now = _authorised(body)
+    accepted, answer_errors = reviewer_answers(share, body)
+    if answer_errors:
+        abort(422, message=REVIEW_PROBLEMS, data={"errors": {**_review_fields_and_errors(body)[1], **answer_errors}})
     fields = review_fields(body)
     share_id = share.id
     stored = db.session.execute(
@@ -339,6 +390,8 @@ def submit_review(body):
         db.session.refresh(share)
         status = share_status(share, now)
         abort(409, message=ENDED.get(status, ENDED[SUBMITTED]), data={"state": status if status in ENDED else SUBMITTED})
+    db.session.add_all(AppraisalOffshoreAnswer(share_id=share_id, question_id=question.id, value=value)
+                       for question, value in accepted)
     _record("offshore_review_submitted", share, rating=fields["rating"])
     db.session.commit()
     return None, "Thank you. Your review was sent."
