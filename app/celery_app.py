@@ -4,6 +4,8 @@ from app.extensions import celery
 
 
 def make_celery(flask_app):
+    from app.appraisals.jobs.schedule import BEAT_SCHEDULE as APPRAISAL_BEAT_SCHEDULE
+
     celery.conf.update(
         broker_url=flask_app.config["CELERY_BROKER_URL"],
         result_backend=flask_app.config["CELERY_RESULT_BACKEND"],
@@ -17,6 +19,7 @@ def make_celery(flask_app):
                 "task": "encryption.check_and_rotate_key",
                 "schedule": crontab(hour=0, minute=0),
             },
+            **APPRAISAL_BEAT_SCHEDULE,
         },
     )
 

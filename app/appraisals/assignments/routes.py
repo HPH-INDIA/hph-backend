@@ -5,7 +5,7 @@ from flask.views import MethodView
 from app.appraisals import bp
 from app.appraisals.access import APPRAISAL_ROLE_TYPES
 from app.appraisals.assignments import services
-from app.appraisals.assignments.schemas import SendSchema
+from app.appraisals.assignments.schemas import ScheduleSchema, SendSchema
 from app.appraisals.common import DataEnvelopeSchema, ok
 from app.auth import require_feature, require_role_types
 
@@ -27,4 +27,22 @@ class FormSend(MethodView):
     @bp.response(200, DataEnvelopeSchema)
     def post(self, data, form_id):
         result, message = services.send_form(g.user, form_id, data)
+        return ok(result, message)
+
+
+@bp.route("/forms/<int:form_id>/schedule")
+class FormSchedule(MethodView):
+    @require_feature("appraisals", access="write")
+    @require_role_types(*APPRAISAL_ROLE_TYPES)
+    @bp.arguments(ScheduleSchema)
+    @bp.response(200, DataEnvelopeSchema)
+    def post(self, data, form_id):
+        result, message = services.schedule_send(g.user, form_id, data)
+        return ok(result, message)
+
+    @require_feature("appraisals", access="write")
+    @require_role_types(*APPRAISAL_ROLE_TYPES)
+    @bp.response(200, DataEnvelopeSchema)
+    def delete(self, form_id):
+        result, message = services.cancel_schedule(g.user, form_id)
         return ok(result, message)
