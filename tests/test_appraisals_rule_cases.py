@@ -1,4 +1,4 @@
-"""Appraisals: the shared worked cases (period dates and labels, deadlines, days left) against the server's rules.
+"""Appraisals: the shared worked cases (period dates and labels, deadlines, days left, answered rules) against the server's rules.
 
 The same file is read by the browser's tests, so the two sides cannot drift apart.
 """
@@ -14,7 +14,7 @@ CASES_PATH = Path(__file__).with_name("appraisal_rule_cases.json")
 # The frontend repo's copy, when both repos are checked out side by side.
 FRONTEND_COPY = Path(__file__).resolve().parents[2] / "hph" / "src" / "features" / "appraisals" / "ruleCases.json"
 CASES = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-KNOWN_GROUPS = ("periodDates", "periodLabel", "deadline", "daysLeft")
+KNOWN_GROUPS = ("periodDates", "periodLabel", "deadline", "daysLeft", "answered", "mandatoryMessage")
 
 
 def cases(group):
@@ -65,3 +65,15 @@ def test_days_left(case):
     days = rules.days_left(dt.datetime.fromisoformat(given["deadline"]), dt.datetime.fromisoformat(given["now"]))
     assert days == case["expected"]["days"]
     assert rules.days_left_label(days) == case["expected"]["label"]
+
+
+@cases("answered")
+def test_answered(case):
+    given = case["input"]
+    assert rules.answered(given["type"], given["settings"], given["value"]) is case["expected"]
+
+
+@cases("mandatoryMessage")
+def test_mandatory_message(case):
+    given = case["input"]
+    assert rules.mandatory_message(given["type"], given["settings"]) == case["expected"]

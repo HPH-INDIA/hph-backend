@@ -1,4 +1,5 @@
-"""Pure appraisal rules shared by every area: period dates and labels, deadlines and days left.
+"""Pure appraisal rules shared by every area: period dates and labels, deadlines and days left, and when
+a question counts as answered.
 
 The browser mirrors these in ``src/features/appraisals/rules.ts``; both are tested from the
 same worked cases (``tests/appraisal_rule_cases.json``). Dates are judged in India time.
@@ -109,3 +110,59 @@ def days_left_label(days):
     if days == 0:
         return "Due today"
     return "1 day left" if days == 1 else f"{days} days left"
+
+
+# ---- answered rules ------------------------------------------------------------
+
+MANDATORY = "This question is mandatory."
+GOAL_PARTS = ("goal", "target", "achieved")
+
+
+def _filled(text):
+    return isinstance(text, str) and text.strip() != ""
+
+
+def answered(question_type, settings, value):
+    """Whether `value` counts as an answer to a question of `question_type` with `settings` (spec, section 4).
+
+    Text is not blank (a long text also meets its minimum length); multiple choice has at least the
+    minimum picks (1 when unset); a grid has every row rated; a goal has goal, target and achieved;
+    a file question has at least one file; every other type has a value.
+    """
+    settings = settings or {}
+    if value is None:
+        return False
+    if question_type in ("short", "long"):
+        minimum = max(1, settings.get("minLength") or 0) if question_type == "long" else 1
+        return isinstance(value, str) and len(value.strip()) >= minimum
+    if question_type == "single":
+        return isinstance(value, dict) and _filled(value.get("key"))
+    if question_type == "multi":
+        keys = value.get("keys") if isinstance(value, dict) else None
+        return isinstance(keys, list) and len(keys) >= max(1, settings.get("minPicks") or 1)
+    if question_type == "rating":
+        return isinstance(value, dict) and isinstance(value.get("value"), int)
+    if question_type == "yesno":
+        return isinstance(value, dict) and value.get("value") in ("yes", "no")
+    if question_type == "grid":
+        rows = settings.get("rows") or []
+        return isinstance(value, dict) and bool(rows) and all(isinstance(value.get(row["key"]), int) for row in rows)
+    if question_type == "goal":
+        return isinstance(value, dict) and all(_filled(value.get(part)) for part in GOAL_PARTS)
+    if question_type == "file":
+        return isinstance(value, list) and len(value) >= 1
+    if question_type in ("dropdown", "date"):
+        return _filled(value)
+    if question_type == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return False
+
+
+def mandatory_message(question_type, settings):
+    """What an unanswered mandatory question says: the minimum picks or length when the question has one."""
+    settings = settings or {}
+    if question_type == "multi" and (settings.get("minPicks") or 1) > 1:
+        return f"{MANDATORY} Pick at least {settings['minPicks']}."
+    if question_type == "long" and settings.get("minLength"):
+        return f"{MANDATORY} Write at least {settings['minLength']} characters."
+    return MANDATORY
