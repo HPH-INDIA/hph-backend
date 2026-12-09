@@ -37,7 +37,7 @@ ACTION_CLASSES = {
     "admin_comment_added": ADMIN,
     "offshore_shared": OFFSHORE,
     "offshore_link_resent": OFFSHORE,
-    "offshore_link_revoked": OFFSHORE,
+    "offshore_revoked": OFFSHORE,
     "offshore_link_opened": OFFSHORE,
     "offshore_code_failed": OFFSHORE,
     "offshore_review_submitted": OFFSHORE,
