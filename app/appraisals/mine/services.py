@@ -125,10 +125,11 @@ def get_assignment(user, assignment_id):
 def _writable(user, assignment_id, now):
     assignment = access.require_assignee(user, assignment_id)
     db.session.refresh(assignment, with_for_update=True)
+    # The deadline is checked first, so an overdue change request reads as past its deadline.
+    if is_overdue(assignment.status, assignment.deadline, now):
+        abort(409, message=DEADLINE_PASSED)
     if assignment.status not in OPEN_STATUSES:
         abort(409, message=NOT_OPEN)
-    if now > assignment.deadline:
-        abort(409, message=DEADLINE_PASSED)
     return assignment
 
 
