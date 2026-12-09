@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from flask import current_app
 from flask_smorest import abort
+from sqlalchemy import func
 
 from app.appraisals import access, rules
 from app.appraisals.events import services as events
@@ -120,6 +121,20 @@ def serialize_question(question):
     }
 
 
+def serialize_sections(form):
+    return [{
+        "key": section.key,
+        "title": section.title,
+        "description": section.description,
+        "questions": [serialize_question(question) for question in section.questions],
+    } for section in form.sections]
+
+
+def definition_of(form):
+    """The snapshot a template keeps: sections, questions and the lead-review setting."""
+    return {"leadReview": form.lead_review, "sections": serialize_sections(form)}
+
+
 def serialize_form(form, user):
     return {
         **serialize_summary(form, user),
@@ -131,12 +146,7 @@ def serialize_form(form, user):
         "scheduledSendAt": _iso(form.scheduled_send_at),
         "changeRoundLimit": form.change_round_limit,
         "reminderOffsets": form.reminder_offsets,
-        "sections": [{
-            "key": section.key,
-            "title": section.title,
-            "description": section.description,
-            "questions": [serialize_question(question) for question in section.questions],
-        } for section in form.sections],
+        "sections": serialize_sections(form),
     }
 
 
@@ -156,23 +166,104 @@ def list_forms(user, project_id, args):
 # ---- writing -----------------------------------------------------------------
 
 def create_form(user, project_id, data):
+    """A new draft: blank, from a template the project is offered, or a copy of one of the project's forms."""
     project = access.require_project_level(user, project_id, access.FORM_BUILD_LEVEL)
-    month = fy_start_month_setting()
-    today = india_now().date()
-    # A new draft covers the quarter holding today, with a 10-day window.
-    start, end = rules.period_dates("quarterly", month, fy_start_year=rules.fy_start_year_of(today, month),
-                                    quarter=rules.months_into_fy(today, month) // 3 + 1)
-    form = AppraisalForm(project_id=project.id, title=BLANK_TITLE, source=data.get("source", "blank"),
-                         fy_start_month=month, period_type="quarterly", period_start=start, period_end=end,
-                         window_mode="days", window_days=DEFAULT_WINDOW_DAYS,
-                         created_by_id=user.id, updated_by_id=user.id)
+    source = data.get("source", "blank")
+    if source == "copy":
+        return _copy_form(user, project, data["form_id"])
+    if source == "template":
+        return _from_template(user, project, data["template_id"])
+    form = _new_draft(user, project, BLANK_TITLE, "blank")
     form.sections.append(AppraisalFormSection(key=new_key("s"), title=FIRST_SECTION_TITLE, position=0))
-    db.session.add(form)
-    db.session.flush()
-    form.family_id = form.id
+    _start_family(form)
     events.record("form_created", user, project=project, form=form)
     db.session.commit()
     return form
+
+
+def _new_draft(user, project, title, source, period=True, **columns):
+    """A draft with the server's financial year and a 10-day window; with `period`, the quarter holding today."""
+    month = fy_start_month_setting()
+    columns = {"window_mode": "days", "window_days": DEFAULT_WINDOW_DAYS, **columns}
+    form = AppraisalForm(project_id=project.id, title=title, source=source, fy_start_month=month,
+                         created_by_id=user.id, updated_by_id=user.id, **columns)
+    if period:
+        today = india_now().date()
+        form.period_type = "quarterly"
+        form.period_start, form.period_end = rules.period_dates(
+            "quarterly", month, fy_start_year=rules.fy_start_year_of(today, month),
+            quarter=rules.months_into_fy(today, month) // 3 + 1)
+    db.session.add(form)
+    return form
+
+
+def _start_family(form):
+    db.session.flush()
+    form.family_id = form.id
+
+
+def _from_template(user, project, template_id):
+    from app.appraisals.templates import services as templates
+    template = templates.offered_to(project, template_id)
+    definition = template.definition or {}
+    form = _new_draft(user, project, template.name, "template", description=template.description,
+                      lead_review=bool(definition.get("leadReview")) and active_lead_count(project.id) > 0)
+    _fill_sections(form, definition.get("sections", []))
+    _start_family(form)
+    events.record("form_created", user, project=project, form=form,
+                  details={"source": "template", "templateId": template.id})
+    db.session.commit()
+    return form
+
+
+def _copy_form(user, project, form_id):
+    """The next version in the source's family: same definition and settings, new keys, no period."""
+    original = db.session.get(AppraisalForm, form_id)
+    if original is None or original.project_id != project.id:
+        abort(404, message="Form not found.")
+    family_id = original.family_id or original.id
+    latest = db.session.query(func.max(AppraisalForm.version)).filter(AppraisalForm.family_id == family_id).scalar()
+    version = max(latest or 0, original.version) + 1
+    days = original.window_days if original.window_mode == "days" and original.window_days else DEFAULT_WINDOW_DAYS
+    form = _new_draft(user, project, original.title, "copy", period=False, description=original.description,
+                      lead_review=original.lead_review and active_lead_count(project.id) > 0,
+                      family_id=family_id, version=version, window_days=days)
+    _fill_sections(form, serialize_sections(original))
+    db.session.flush()
+    events.record("form_copied", user, project=project, form=form,
+                  details={"fromFormId": original.id, "fromVersion": original.version, "version": version})
+    db.session.commit()
+    return form
+
+
+def _fresh_key(old_key):
+    """A new key with the old one's prefix (s_, q_, o_, r_)."""
+    prefix = old_key.split("_", 1)[0] if isinstance(old_key, str) and "_" in old_key else "k"
+    return new_key(prefix)
+
+
+def _rekeyed(value):
+    """`value` with every nested "key" (options, grid rows, whatever their shape) made new."""
+    if isinstance(value, list):
+        return [_rekeyed(item) for item in value]
+    if isinstance(value, dict):
+        return {name: _fresh_key(item) if name == "key" else _rekeyed(item) for name, item in value.items()}
+    return value
+
+
+def _fill_sections(form, sections):
+    """Add serialised `sections` to a new draft, giving every section, question, option and row a new key."""
+    for position, incoming in enumerate(sections):
+        section = AppraisalFormSection(key=_fresh_key(incoming["key"]), title=incoming.get("title") or "",
+                                       description=incoming.get("description"), position=position)
+        for question_position, fields in enumerate(incoming.get("questions", [])):
+            section.questions.append(AppraisalFormQuestion(
+                form=form, key=_fresh_key(fields["key"]), type=fields["type"], label=fields["label"],
+                help_text=fields.get("helpText"), mandatory=fields.get("mandatory", True),
+                answered_by=fields.get("answeredBy", "employee"), weight=fields.get("weight", 1),
+                settings=_rekeyed(fields.get("settings") or {}), condition=fields.get("condition"),
+                position=question_position))
+        form.sections.append(section)
 
 
 def _editable(user, form_id):

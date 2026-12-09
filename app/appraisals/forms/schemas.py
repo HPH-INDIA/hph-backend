@@ -22,7 +22,17 @@ class FormListQuerySchema(Schema):
 
 
 class FormCreateSchema(Schema):
-    source = fields.String(load_default="blank", validate=validate.OneOf(FORM_SOURCES[:1]))
+    """Blank, from a template (templateId) or a copy of one of the project's forms (formId)."""
+    source = fields.String(load_default="blank", validate=validate.OneOf(FORM_SOURCES))
+    template_id = fields.Integer(data_key="templateId", load_default=None, allow_none=True)
+    form_id = fields.Integer(data_key="formId", load_default=None, allow_none=True)
+
+    @validates_schema
+    def what_its_source_needs(self, data, **_kwargs):
+        if data["source"] == "template" and data.get("template_id") is None:
+            raise ValidationError("Choose a template.", "templateId")
+        if data["source"] == "copy" and data.get("form_id") is None:
+            raise ValidationError("Choose a form to copy.", "formId")
 
 
 class QuestionDocumentSchema(Schema):

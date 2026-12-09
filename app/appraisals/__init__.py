@@ -21,3 +21,4 @@ bp = Blueprint("appraisals", __name__, url_prefix="/api/appraisals", description
 
 from app.appraisals.context import routes as context_routes  # noqa: E402,F401
 from app.appraisals.forms import routes as forms_routes  # noqa: E402,F401
+from app.appraisals.templates import routes as templates_routes  # noqa: E402,F401

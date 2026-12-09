@@ -9,6 +9,12 @@ from app.appraisals.forms import services
 from app.appraisals.forms.schemas import FormCreateSchema, FormDocumentSchema, FormListQuerySchema
 from app.auth import require_feature, require_role_types
 
+CREATED_MESSAGES = {
+    "blank": "Draft form created.",
+    "template": "Form created from the template. Edit anything before sending.",
+    "copy": "Form copied. Edit anything before sending.",
+}
+
 
 @bp.route("/projects/<int:project_id>/forms")
 class ProjectForms(MethodView):
@@ -25,7 +31,7 @@ class ProjectForms(MethodView):
     @bp.response(201, DataEnvelopeSchema)
     def post(self, data, project_id):
         form = services.create_form(g.user, project_id, data)
-        return ok(services.serialize_form(form, g.user), "Draft form created.", 201)
+        return ok(services.serialize_form(form, g.user), CREATED_MESSAGES[form.source], 201)
 
 
 @bp.route("/forms/<int:form_id>")
