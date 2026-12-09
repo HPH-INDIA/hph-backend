@@ -16,7 +16,7 @@ CASES_PATH = Path(__file__).with_name("appraisal_rule_cases.json")
 FRONTEND_COPY = Path(__file__).resolve().parents[2] / "hph" / "src" / "features" / "appraisals" / "ruleCases.json"
 CASES = json.loads(CASES_PATH.read_text(encoding="utf-8"))
 KNOWN_GROUPS = ("periodDates", "periodLabel", "deadline", "daysLeft", "answered", "mandatoryMessage", "ratingItems",
-                "suggestedScore", "overallReason", "gap", "finaliseChecks", "leadSendChecks")
+                "suggestedScore", "overallReason", "gap", "finaliseChecks", "leadSendChecks", "visibility")
 
 
 def cases(group):
@@ -121,3 +121,9 @@ def test_finalise_checks(case):
 def test_lead_send_checks(case):
     given = case["input"]
     assert rules.lead_send_checks(given["questions"], given["answers"], given["review"]) == case["expected"]
+
+
+@cases("visibility")
+def test_visibility(case):
+    given = case["input"]
+    assert rules.visible_keys(given["sections"], given["answers"]) == case["expected"]

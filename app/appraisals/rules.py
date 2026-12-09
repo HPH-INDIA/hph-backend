@@ -355,3 +355,53 @@ def lead_send_checks(questions, answers, review):
         checks.append(_check("gap_comment", f"Add a comment on {_plural(len(gaps), 'question')} where your rating is 2 or more away "
                                             "from the self-rating.", gaps))
     return checks
+
+
+# ---- conditional questions -----------------------------------------------------------------
+
+# The two conditions a question may carry, each about the question directly before it in its section, and the type
+# that question must be. Stored on the question as {"when": <name>}.
+PREVIOUS_RATING_LOW = "previousRatingLow"
+PREVIOUS_ANSWER_NO = "previousAnswerNo"
+CONDITION_NEEDS = {PREVIOUS_RATING_LOW: "rating", PREVIOUS_ANSWER_NO: "yesno"}
+LOW_RATINGS = (1, 2)
+
+
+def condition_of(question):
+    """The question's condition name, or None when it always shows."""
+    condition = question.get("condition")
+    return condition.get("when") if isinstance(condition, dict) else None
+
+
+def condition_fits(condition, previous, question):
+    """Whether `condition` may sit on `question` given the question directly before it in its section (None for the
+    first): that one must be of the condition's type and answered by the same person."""
+    needed = CONDITION_NEEDS.get(condition)
+    return (needed is not None and previous is not None and previous.get("type") == needed
+            and previous.get("answeredBy", "employee") == question.get("answeredBy", "employee"))
+
+
+def condition_met(condition, previous, value):
+    """Whether the answer `value` to the question before (`previous`) meets `condition`: a raw rating of 1 or 2 on
+    that question's own scale, or the answer No."""
+    if previous is None or previous.get("type") != CONDITION_NEEDS.get(condition) or not isinstance(value, dict):
+        return False
+    if condition == PREVIOUS_RATING_LOW:
+        return value.get("value") in LOW_RATINGS and not isinstance(value.get("value"), bool)
+    return value.get("value") == "no"
+
+
+def visible_keys(sections, answers):
+    """The keys of the questions that show, in form order, given the answers by key. `sections` is a list of each
+    section's questions in order. A question with a condition shows only when the question directly before it in its
+    section shows and its answer meets the condition; a hidden question counts as unanswered."""
+    shown = []
+    for questions in sections:
+        previous, previous_shown = None, False
+        for question in questions:
+            condition = condition_of(question)
+            visible = condition is None or (previous_shown and condition_met(condition, previous, answers.get(previous["key"])))
+            if visible:
+                shown.append(question["key"])
+            previous, previous_shown = question, visible
+    return shown
