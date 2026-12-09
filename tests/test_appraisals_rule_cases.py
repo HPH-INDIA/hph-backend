@@ -1,4 +1,5 @@
-"""Appraisals: the shared worked cases (period dates and labels, deadlines, days left, answered rules) against the server's rules.
+"""Appraisals: the shared worked cases (period dates and labels, deadlines, days left, answered rules, rating items,
+suggested score, overall reason, gap flags and finalise checks) against the server's rules.
 
 The same file is read by the browser's tests, so the two sides cannot drift apart.
 """
@@ -14,7 +15,8 @@ CASES_PATH = Path(__file__).with_name("appraisal_rule_cases.json")
 # The frontend repo's copy, when both repos are checked out side by side.
 FRONTEND_COPY = Path(__file__).resolve().parents[2] / "hph" / "src" / "features" / "appraisals" / "ruleCases.json"
 CASES = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-KNOWN_GROUPS = ("periodDates", "periodLabel", "deadline", "daysLeft", "answered", "mandatoryMessage")
+KNOWN_GROUPS = ("periodDates", "periodLabel", "deadline", "daysLeft", "answered", "mandatoryMessage", "ratingItems",
+                "suggestedScore", "overallReason", "gap", "finaliseChecks")
 
 
 def cases(group):
@@ -77,3 +79,39 @@ def test_answered(case):
 def test_mandatory_message(case):
     given = case["input"]
     assert rules.mandatory_message(given["type"], given["settings"]) == case["expected"]
+
+
+@cases("ratingItems")
+def test_rating_items(case):
+    assert [item.key for item in rules.rating_items(case["input"]["questions"])] == case["expected"]
+
+
+@cases("suggestedScore")
+def test_suggested_score(case):
+    given, expected = case["input"], case["expected"]
+    suggestion = rules.suggested_score(rules.rating_items(given["questions"]), given["ratings"])
+    if expected["score"] is None:
+        assert suggestion is None
+        return
+    assert suggestion.value == pytest.approx(expected["score"])
+    assert (suggestion.shown, suggestion.rounded) == (expected["shown"], expected["rounded"])
+
+
+@cases("overallReason")
+def test_overall_reason(case):
+    given = case["input"]
+    assert rules.reason_needed(given["final"], given["suggested"]) is case["expected"]
+
+
+@cases("gap")
+def test_gap(case):
+    given = case["input"]
+    away = rules.gap(given["self"], given["scale"], given["rating"])
+    assert {"flagged": away is not None, "away": away} == case["expected"]
+
+
+@cases("finaliseChecks")
+def test_finalise_checks(case):
+    given = case["input"]
+    checks = rules.finalise_checks(given["questions"], given["answers"], given["review"], given["feedbackCount"], given["status"])
+    assert checks == case["expected"]

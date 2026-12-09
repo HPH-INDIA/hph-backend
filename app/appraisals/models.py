@@ -9,3 +9,4 @@ from app.appraisals.forms import models as forms_models  # noqa: E402,F401
 from app.appraisals.templates import models as templates_models  # noqa: E402,F401
 from app.appraisals.assignments import models as assignments_models  # noqa: E402,F401
 from app.appraisals.answers import models as answers_models  # noqa: E402,F401
+from app.appraisals.reviews import models as reviews_models  # noqa: E402,F401
