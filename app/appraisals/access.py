@@ -111,6 +111,14 @@ def reviews_as_manager(user, project):
     return project_level(user, project) == LEVEL_MANAGER
 
 
+# Who extends deadlines and sends reminders on a sent form: a manager of the project.
+DEADLINES_LEVEL = LEVEL_MANAGER
+
+
+def manages_deadlines(user, project):
+    return level_satisfies(project_level(user, project), DEADLINES_LEVEL)
+
+
 def manager_project_ids(user):
     """Ids of the projects whose responses wait on `user` as manager."""
     return [project.id for project, level in project_levels(user) if level == LEVEL_MANAGER]
