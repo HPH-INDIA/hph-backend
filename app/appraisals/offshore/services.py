@@ -254,7 +254,8 @@ def resend(user, share_id):
     share.wrong_attempts = 0
     assignment = share.assignment
     events.record("offshore_link_resent", user, project=assignment.project_id, form=assignment.form_id,
-                  assignment=assignment, details={"shareId": share.id, "reviewerEmail": share.reviewer_email})
+                  assignment=assignment, details={"shareId": share.id, "reviewerName": share.reviewer_name,
+                                                  "reviewerEmail": share.reviewer_email})
     db.session.commit()
     _send_link(share, token, user)
     return ({"share": serialize_share(share, user, now, True), "link": review_link(token)},
@@ -267,8 +268,8 @@ def _revoke(share, now, reason, actor):
     share.access_secret_hash = share.access_expires_at = None
     assignment = share.assignment
     events.record("offshore_revoked", actor, project=assignment.project_id, form=assignment.form_id,
-                  assignment=assignment, details={"shareId": share.id, "reviewerEmail": share.reviewer_email,
-                                                  "reason": reason})
+                  assignment=assignment, details={"shareId": share.id, "reviewerName": share.reviewer_name,
+                                                  "reviewerEmail": share.reviewer_email, "reason": reason})
 
 
 def revoke(user, share_id):

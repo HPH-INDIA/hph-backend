@@ -5,11 +5,13 @@ Every action is classified once, in ``ACTION_CLASSES``:
 - ``general``  - shown to everyone who sees the history (managers, admins with a grant, Super Admins, the lead);
 - ``admin``    - about admin commentary; left out of a lead's history;
 - ``offshore`` - about offshore reviews; left out of a lead's history;
-- ``audit``    - recorded for the audit trail only and never shown (views and file reads).
+- ``audit``    - recorded for the audit trail only and never shown (views and file reads);
+- ``outside``  - recorded on a form, template or project rather than on one appraisal, so never in an appraisal's history.
 
 An action missing from the table is shown to full viewers and left out of a lead's history, so a new action
-never reaches a lead until someone classifies it. Add an action here when you start recording it, and its
-sentence in the frontend's ``features/appraisals/history.ts``.
+never reaches a lead until someone classifies it. Add an action here when you start recording it, list it with its class
+in the shared cases group ``historyActions``, and give it a sentence in the frontend's ``features/appraisals/history.ts``
+unless it is audit or outside; ``tests/test_appraisals_history_actions.py`` fails until all three are done.
 """
 from sqlalchemy import and_, or_
 
@@ -20,6 +22,7 @@ GENERAL = "general"
 ADMIN = "admin"
 OFFSHORE = "offshore"
 AUDIT = "audit"
+OUTSIDE = "outside"
 
 ACTION_CLASSES = {
     "form_sent": GENERAL,
@@ -48,6 +51,19 @@ ACTION_CLASSES = {
     "file_uploaded": AUDIT,
     "file_removed": AUDIT,
     "file_downloaded": AUDIT,
+    "form_created": OUTSIDE,
+    "form_copied": OUTSIDE,
+    "draft_deleted": OUTSIDE,
+    "form_scheduled": OUTSIDE,
+    "form_schedule_cancelled": OUTSIDE,
+    "scheduled_send_failed": OUTSIDE,
+    "template_created": OUTSIDE,
+    "template_shared": OUTSIDE,
+    "template_unshared": OUTSIDE,
+    "template_deleted": OUTSIDE,
+    "grant_added": OUTSIDE,
+    "grant_changed": OUTSIDE,
+    "grant_removed": OUTSIDE,
 }
 
 # Form-wide events (no assignment) that belong in every one of the form's appraisals.
@@ -60,7 +76,7 @@ LEAD = "lead"
 def shown_to(viewer, action):
     """Whether a viewer of kind `viewer` (FULL or LEAD) sees `action` in the history panel."""
     kind = ACTION_CLASSES.get(action)
-    if kind == AUDIT:
+    if kind in (AUDIT, OUTSIDE):
         return False
     if viewer == FULL:
         return True
