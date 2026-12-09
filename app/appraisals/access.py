@@ -97,3 +97,28 @@ FORM_BUILD_LEVEL = LEVEL_MANAGER
 
 def can_build_forms(user, project):
     return level_satisfies(project_level(user, project), FORM_BUILD_LEVEL)
+
+
+# ---- assignments ---------------------------------------------------------------
+
+def assignment_access(user, assignment_id):
+    """(assignment, is_assignee) for someone who may open the assignment: the assignee, or anyone who may
+    view the project's forms (manager, any grant, Super Admin). Aborts 404 for an unknown assignment and
+    403 for anyone else. What a viewer is shown is decided by the visibility rules, not here."""
+    from app.appraisals.assignments.models import AppraisalAssignment
+    assignment = db.session.get(AppraisalAssignment, assignment_id)
+    if assignment is None:
+        abort(404, message="Appraisal not found.")
+    if assignment.employee_id == user.id:
+        return assignment, True
+    if level_satisfies(project_level(user, assignment.project), FORM_VIEW_LEVEL):
+        return assignment, False
+    abort(403, message="You don't have access to this appraisal.")
+
+
+def require_assignee(user, assignment_id):
+    """The assignment, when `user` is its assignee: only they may save or submit its answers."""
+    assignment, is_assignee = assignment_access(user, assignment_id)
+    if not is_assignee:
+        abort(403, message="Only the person this appraisal was sent to can answer it.")
+    return assignment
