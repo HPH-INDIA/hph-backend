@@ -151,6 +151,8 @@ def create_app():
     from app.storage_imports.commands import process_file_imports, setup_import_storage
     app.cli.add_command(process_file_imports)
     app.cli.add_command(setup_import_storage)
+    from app.appraisals.jobs.commands import appraisals_cli
+    app.cli.add_command(appraisals_cli)
 
     # Catches every error that raises via flask_smorest.abort() (our own
     # explicit aborts, and flask-smorest/webargs' own validation-error abort)
