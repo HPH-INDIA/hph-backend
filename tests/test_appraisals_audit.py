@@ -1,24 +1,29 @@
-"""Appraisals: the audit trail. One appraisal is walked from creating the form to its end through the API, and each
-audited action must leave exactly one event, in order, with its actor and IP address.
+"""Appraisals: the audit trail. An appraisal is walked from creating the form to its end through the API, and each
+audited action must leave exactly one event, in order, with its actor and IP address. One appraisal cannot take every
+path (a lead review is either skipped or sent), so there are as few walks as cover every action, in ``WALKS``.
 
-Add your action as a step in ``STEPS`` (in the place it happens in an appraisal's life) when you start recording it:
+Add your action as a step in a walk (in the place it happens in an appraisal's life) when you start recording it:
 the step does the action through the API and names the event it expects and who it expects as the actor.
 """
 import re
 from dataclasses import dataclass
 from typing import Callable
 
+import pytest
+
 from app.appraisals.assignments.models import AppraisalAssignment
 from app.appraisals.events.models import AppraisalEvent
 from app.extensions import db, mail
 from tests.conftest import ApiClient
 from tests.test_appraisals_assign_send import create_form, login, send, world  # noqa: F401  (world is a fixture)
+from tests.test_appraisals_lead_review import LEAD_COMPLETE
 from tests.test_appraisals_review import ANSWERS, COMPLETE, QUESTIONS, clock, url  # noqa: F401  (clock is a fixture)
 
 TEST_CLIENT_IP = "127.0.0.1"
 # The actor of a step done by the offshore reviewer (by email, with no portal account).
 REVIEWER = "offshore reviewer"
 REVIEWER_EMAIL = "audit.reviewer@example.com"
+SECOND_REVIEWER_EMAIL = "audit.second@example.com"
 
 
 @dataclass
@@ -40,7 +45,7 @@ def ok(result):
 def create(walk):
     walk["form"] = create_form(walk["manager"], walk["world"]["project"])
     status, body = walk["manager"]._write("put", f"/api/appraisals/forms/{walk['form']['id']}", {
-        "title": "Coder quarterly review", "description": None,
+        "title": "Coder quarterly review", "description": None, "leadReview": True,
         "sections": [{"key": walk["form"]["sections"][0]["key"], "title": "Your quarter", "questions": QUESTIONS}]})
     assert status == 200, body  # saving a draft is not audited
 
@@ -69,6 +74,16 @@ def submit(walk):
 
 def open_response(walk):
     ok(walk["manager"].get(url(walk["id"])))
+
+
+def skip_lead_review(walk):
+    ok(walk["manager"].post(url(walk["id"], "/lead-review/skip"), {"reason": "Lead on leave"}))
+
+
+def send_lead_review(walk):
+    lead = login(walk["app"], walk["world"], "lead")
+    ok(lead.patch(url(walk["id"], "/review"), LEAD_COMPLETE))  # a draft is not audited
+    ok(lead.post(url(walk["id"], "/lead-review/send"), {}))
 
 
 def share_offshore(walk):
@@ -104,26 +119,73 @@ def submit_offshore_review(walk):
     ok(reviewer_call(walk, "submit", {"secret": walk["secret"], "rating": 4, "strengths": "Careful audits"}))
 
 
+def share_with_second_reviewer(walk):
+    data = ok(walk["manager"].post(url(walk["id"], "/offshore-shares"), {
+        "name": "Second Reviewer", "email": SECOND_REVIEWER_EMAIL, "sections": [walk["form"]["sections"][0]["key"]],
+        "expiresInDays": 7}))
+    walk["second_share"] = data["share"]["id"]
+
+
+def resend_offshore_link(walk):
+    ok(walk["manager"].post(f"/api/appraisals/offshore-shares/{walk['second_share']}/resend", {}))
+
+
+def revoke_offshore_link(walk):
+    ok(walk["manager"].post(f"/api/appraisals/offshore-shares/{walk['second_share']}/revoke", {}))
+
+
+def request_changes(walk):
+    ok(walk["manager"].post(url(walk["id"], "/changes"), {
+        "questions": ["q_best"], "message": "Add numbers to your best work.", "dueDate": "2026-12-12"}))
+
+
+def resubmit(walk):
+    ok(walk["employee"].patch(url(walk["id"], "/answers"), {"answers": {"q_best": "Cleared 312 charts."}}))
+    ok(walk["employee"].post(url(walk["id"], "/submit"), {}))
+
+
 def finalise(walk):
     ok(walk["manager"].patch(url(walk["id"], "/review"), {**COMPLETE, "overallRating": 4}))  # a draft is not audited
     ok(walk["manager"].post(url(walk["id"], "/finalise"), {}))
 
 
-STEPS = [
-    Step("create a form", create, "form_created", "manager"),
-    Step("send it", send_form, "form_sent", "manager"),
-    Step("extend the deadline", extend_deadline, "deadline_extended", "manager"),
-    Step("send a reminder", remind, "reminder_sent", "manager"),
-    Step("start answering", start_answering, "answers_started", "coder_a"),
-    Step("submit", submit, "answers_submitted", "coder_a"),
-    Step("open the response", open_response, "response_viewed", "manager"),
-    Step("share with an offshore reviewer", share_offshore, "offshore_shared", "manager"),
-    Step("the reviewer opens the link", open_offshore_link, "offshore_link_opened", REVIEWER),
-    Step("the reviewer enters a wrong code", wrong_offshore_code, "offshore_code_failed", REVIEWER),
-    Step("the reviewer enters the right code", right_offshore_code, "offshore_code_verified", REVIEWER),
-    Step("the reviewer submits a review", submit_offshore_review, "offshore_review_submitted", REVIEWER),
-    Step("finalise", finalise, "appraisal_finalised", "manager"),
-]
+def acknowledge(walk):
+    ok(walk["employee"].post(url(walk["id"], "/acknowledge"), {"comment": "Thanks for the feedback."}))
+
+
+WALKS = {
+    # The lead review is skipped; the appraisal then goes through offshore review, a change request and to its end.
+    "lead review skipped": [
+        Step("create a form", create, "form_created", "manager"),
+        Step("send it", send_form, "form_sent", "manager"),
+        Step("extend the deadline", extend_deadline, "deadline_extended", "manager"),
+        Step("send a reminder", remind, "reminder_sent", "manager"),
+        Step("start answering", start_answering, "answers_started", "coder_a"),
+        Step("submit", submit, "answers_submitted", "coder_a"),
+        Step("open the response", open_response, "response_viewed", "manager"),
+        Step("skip the lead review", skip_lead_review, "lead_review_skipped", "manager"),
+        Step("share with an offshore reviewer", share_offshore, "offshore_shared", "manager"),
+        Step("the reviewer opens the link", open_offshore_link, "offshore_link_opened", REVIEWER),
+        Step("the reviewer enters a wrong code", wrong_offshore_code, "offshore_code_failed", REVIEWER),
+        Step("the reviewer enters the right code", right_offshore_code, "offshore_code_verified", REVIEWER),
+        Step("the reviewer submits a review", submit_offshore_review, "offshore_review_submitted", REVIEWER),
+        Step("share with a second reviewer", share_with_second_reviewer, "offshore_shared", "manager"),
+        Step("send them a new link", resend_offshore_link, "offshore_link_resent", "manager"),
+        Step("revoke their link", revoke_offshore_link, "offshore_revoked", "manager"),
+        Step("request changes", request_changes, "changes_requested", "manager"),
+        Step("resubmit", resubmit, "answers_resubmitted", "coder_a"),
+        Step("finalise", finalise, "appraisal_finalised", "manager"),
+        Step("acknowledge", acknowledge, "appraisal_acknowledged", "coder_a"),
+    ],
+    # The lead reviews and sends their review on to the manager.
+    "lead review sent": [
+        Step("create a form", create, "form_created", "manager"),
+        Step("send it", send_form, "form_sent", "manager"),
+        Step("start answering", start_answering, "answers_started", "coder_a"),
+        Step("submit", submit, "answers_submitted", "coder_a"),
+        Step("the lead sends their review", send_lead_review, "lead_review_sent", "lead"),
+    ],
+}
 
 
 # ---- the walk ------------------------------------------------------------------------------
@@ -134,10 +196,14 @@ def form_events(walk):
     return AppraisalEvent.query.filter_by(form_id=walk["form"]["id"]).order_by(AppraisalEvent.id).all()
 
 
-def test_every_audited_action_on_one_appraisal_leaves_one_event_in_order_with_actor_and_ip(app, world):
+@pytest.mark.parametrize("path", list(WALKS))
+def test_every_audited_action_on_one_appraisal_leaves_one_event_in_order_with_actor_and_ip(app, world, path):
+    steps = WALKS[path]
+    world["users"]["coder_a"].reports_to_id = world["users"]["lead"].id  # so a submission goes to the lead
+    db.session.commit()
     walk = {"app": app, "world": world, "manager": login(app, world, "manager"), "employee": login(app, world, "coder_a")}
     seen = 0
-    for step in STEPS:
+    for step in steps:
         step.act(walk)
         db.session.expire_all()
         new = form_events(walk)[seen:]
@@ -151,4 +217,4 @@ def test_every_audited_action_on_one_appraisal_leaves_one_event_in_order_with_ac
         assert event.ip_address == TEST_CLIENT_IP, step.name
         assert event.created_at is not None, step.name
         seen += 1
-    assert [event.action for event in form_events(walk)] == [step.action for step in STEPS]
+    assert [event.action for event in form_events(walk)] == [step.action for step in steps]

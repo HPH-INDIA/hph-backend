@@ -307,7 +307,7 @@ def test_resend_emails_a_new_link_and_the_old_one_stops_working(app, world, subm
     assert body["data"]["share"]["expiresAt"] == "2026-12-15T10:00:00+05:30"
     [event] = events(submitted["id"], "offshore_link_resent")
     assert event.actor_id == world["users"]["manager"].id
-    assert event.details == {"shareId": first["share"]["id"], "reviewerEmail": "priya.menon@example.com"}
+    assert event.details == {"shareId": first["share"]["id"], "reviewerName": "Priya Menon", "reviewerEmail": "priya.menon@example.com"}
 
 
 def test_revoke_ends_the_link(app, world, submitted, clock):
@@ -321,7 +321,8 @@ def test_revoke_ends_the_link(app, world, submitted, clock):
     assert body["data"]["share"]["canResend"] is False and body["data"]["share"]["canRevoke"] is False
     [event] = events(submitted["id"], "offshore_revoked")
     assert event.actor_id == world["users"]["manager"].id
-    assert event.details == {"shareId": item["id"], "reviewerEmail": "priya.menon@example.com", "reason": "revoked"}
+    assert event.details == {"shareId": item["id"], "reviewerName": "Priya Menon", "reviewerEmail": "priya.menon@example.com",
+                             "reason": "revoked"}
     assert revoke(submitted["manager"], item["id"])[0] == 409
     assert resend(submitted["manager"], item["id"])[0] == 409
 
@@ -355,7 +356,8 @@ def test_finalising_revokes_every_share_not_yet_submitted(app, world, submitted,
     assert items[done["id"]]["status"] == "submitted"
     [event] = events(submitted["id"], "offshore_revoked")
     assert event.actor_kind == "system" and event.actor_id is None
-    assert event.details == {"shareId": pending["id"], "reviewerEmail": "priya.menon@example.com", "reason": "finalised"}
+    assert event.details == {"shareId": pending["id"], "reviewerName": "Priya Menon", "reviewerEmail": "priya.menon@example.com",
+                             "reason": "finalised"}
 
 
 # ---- the Responses column ------------------------------------------------------------------
