@@ -1,5 +1,6 @@
 from marshmallow import Schema, ValidationError, fields, post_load, validate, validates_schema
 
+from app.appraisals.forms.conditions import condition_errors
 from app.appraisals.forms.models import ANSWERED_BY, FORM_SOURCES, FORM_STATUSES, PERIOD_TYPES, QUESTION_TYPES, WINDOW_MODES
 from app.appraisals.forms.question_settings import clean_settings
 
@@ -127,3 +128,9 @@ class FormDocumentSchema(Schema):
             raise ValidationError("Each section needs its own key.", "sections")
         if len(set(question_keys)) != len(question_keys):
             raise ValidationError("Each question needs its own key.", "sections")
+
+    @validates_schema
+    def conditions_fit(self, data, **_kwargs):
+        errors = condition_errors(data.get("sections", []))
+        if errors:
+            raise ValidationError({"sections": errors})
