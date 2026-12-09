@@ -6,3 +6,4 @@ per area below when the area gains its first table.
 from app.appraisals.context import models as context_models  # noqa: E402,F401
 from app.appraisals.events import models as events_models  # noqa: E402,F401
 from app.appraisals.forms import models as forms_models  # noqa: E402,F401
+from app.appraisals.assignments import models as assignments_models  # noqa: E402,F401
