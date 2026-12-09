@@ -114,3 +114,10 @@ def reviews_as_manager(user, project):
 def manager_project_ids(user):
     """Ids of the projects whose responses wait on `user` as manager."""
     return [project.id for project, level in project_levels(user) if level == LEVEL_MANAGER]
+
+
+# ---- templates ---------------------------------------------------------------
+
+def can_share_templates(user):
+    """Marking a template shared with every project (the approval), or no longer shared: Super Admin only."""
+    return role_type(user) == "super_admin"
