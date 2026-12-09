@@ -3,4 +3,6 @@
 Each area keeps its tables in its own ``<area>/models.py``; add one import line
 per area below when the area gains its first table.
 """
-from app.appraisals.forms import models as forms_models  # noqa: F401
+from app.appraisals.context import models as context_models  # noqa: E402,F401
+from app.appraisals.events import models as events_models  # noqa: E402,F401
+from app.appraisals.forms import models as forms_models  # noqa: E402,F401

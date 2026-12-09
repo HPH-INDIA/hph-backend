@@ -10,13 +10,13 @@ granted to PUBLIC / anon / authenticated, full access for hph_app when that
 role exists (same as lead_coverages and the IT tickets tables).
 
 Revision ID: d5f2a8c63e17
-Revises: a7c3e91f5d20
+Revises: d5e8b2f4c613
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "d5f2a8c63e17"
-down_revision = "a7c3e91f5d20"
+down_revision = "d5e8b2f4c613"
 branch_labels = None
 depends_on = None
 

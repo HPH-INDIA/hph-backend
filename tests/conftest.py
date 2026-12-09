@@ -36,7 +36,9 @@ from app.users.models import Project, User
 # seed migrations (via migrate_upgrade() below) and are never touched by a
 # test, so they're set up once per session rather than per test.
 _COHORT_MODULE_TABLES_FK_ORDER = (
-    # Appraisals: questions, then sections, then forms.
+    # Appraisals.
+    "appraisal_events",
+    "appraisal_project_grants",
     "appraisal_form_questions",
     "appraisal_form_sections",
     "appraisal_forms",
