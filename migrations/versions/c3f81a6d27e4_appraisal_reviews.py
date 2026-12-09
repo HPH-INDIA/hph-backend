@@ -8,13 +8,13 @@ Both tables follow the backend-only access model: RLS on, nothing granted to PUB
 authenticated, full access for hph_app when that role exists.
 
 Revision ID: c3f81a6d27e4
-Revises: e2c7a4f19b36
+Revises: c6f1d83a4b27
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "c3f81a6d27e4"
-down_revision = "e2c7a4f19b36"
+down_revision = "c6f1d83a4b27"
 branch_labels = None
 depends_on = None
 
