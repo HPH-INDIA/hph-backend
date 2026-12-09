@@ -1,0 +1,44 @@
+{
+  "_about": "Worked cases for the appraisal rules, read by the backend tests (tests/appraisal_rule_cases.json) and the frontend tests (src/features/appraisals/ruleCases.json). The two copies must stay byte-identical: edit one, then copy it over the other; when both repos sit side by side (hph and hph-backend in one folder) each repo's test fails if they differ. Add a new named group for a new rule; each case is {name, input, expected}.",
+  "periodDates": [
+    {"name": "Q1 of FY2026-27 is April to June 2026", "input": {"type": "quarterly", "quarter": 1, "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2026-04-01", "end": "2026-06-30"}},
+    {"name": "Q2 of FY2026-27 is July to September 2026", "input": {"type": "quarterly", "quarter": 2, "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2026-07-01", "end": "2026-09-30"}},
+    {"name": "Q3 of FY2026-27 is October to December 2026", "input": {"type": "quarterly", "quarter": 3, "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2026-10-01", "end": "2026-12-31"}},
+    {"name": "Q4 of FY2026-27 is 1 Jan to 31 Mar 2027", "input": {"type": "quarterly", "quarter": 4, "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2027-01-01", "end": "2027-03-31"}},
+    {"name": "H1 of FY2026-27 is April to September 2026", "input": {"type": "half", "half": 1, "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2026-04-01", "end": "2026-09-30"}},
+    {"name": "H2 of FY2026-27 is October 2026 to March 2027", "input": {"type": "half", "half": 2, "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2026-10-01", "end": "2027-03-31"}},
+    {"name": "Annual FY2026-27 is 1 Apr 2026 to 31 Mar 2027", "input": {"type": "annual", "fyStartYear": 2026, "fyStartMonth": 4}, "expected": {"start": "2026-04-01", "end": "2027-03-31"}},
+    {"name": "A custom period keeps its own dates", "input": {"type": "custom", "start": "2026-09-01", "end": "2026-11-30", "fyStartMonth": 4}, "expected": {"start": "2026-09-01", "end": "2026-11-30"}},
+    {"name": "With a January start, Q1 of FY2026 is January to March 2026", "input": {"type": "quarterly", "quarter": 1, "fyStartYear": 2026, "fyStartMonth": 1}, "expected": {"start": "2026-01-01", "end": "2026-03-31"}},
+    {"name": "With a January start, the year is the calendar year", "input": {"type": "annual", "fyStartYear": 2026, "fyStartMonth": 1}, "expected": {"start": "2026-01-01", "end": "2026-12-31"}},
+    {"name": "With a December start, Q1 of FY2027-28 ends on a leap day", "input": {"type": "quarterly", "quarter": 1, "fyStartYear": 2027, "fyStartMonth": 12}, "expected": {"start": "2027-12-01", "end": "2028-02-29"}}
+  ],
+  "periodLabel": [
+    {"name": "Quarter label", "input": {"type": "quarterly", "start": "2026-10-01", "end": "2026-12-31", "fyStartMonth": 4}, "expected": "Q3 FY2026-27 (Oct–Dec 2026)"},
+    {"name": "First quarter label", "input": {"type": "quarterly", "start": "2026-04-01", "end": "2026-06-30", "fyStartMonth": 4}, "expected": "Q1 FY2026-27 (Apr–Jun 2026)"},
+    {"name": "Fourth quarter falls in the next calendar year", "input": {"type": "quarterly", "start": "2027-01-01", "end": "2027-03-31", "fyStartMonth": 4}, "expected": "Q4 FY2026-27 (Jan–Mar 2027)"},
+    {"name": "First half label", "input": {"type": "half", "start": "2026-04-01", "end": "2026-09-30", "fyStartMonth": 4}, "expected": "H1 FY2026-27 (Apr–Sep 2026)"},
+    {"name": "Second half spans two calendar years", "input": {"type": "half", "start": "2026-10-01", "end": "2027-03-31", "fyStartMonth": 4}, "expected": "H2 FY2026-27 (Oct 2026–Mar 2027)"},
+    {"name": "Annual label", "input": {"type": "annual", "start": "2026-04-01", "end": "2027-03-31", "fyStartMonth": 4}, "expected": "Annual FY2026-27 (Apr 2026–Mar 2027)"},
+    {"name": "Custom label shows both days", "input": {"type": "custom", "start": "2026-09-01", "end": "2026-11-30", "fyStartMonth": 4}, "expected": "Custom (1 Sep 2026 – 30 Nov 2026)"},
+    {"name": "With a January start the financial year is one calendar year", "input": {"type": "quarterly", "start": "2026-01-01", "end": "2026-03-31", "fyStartMonth": 1}, "expected": "Q1 FY2026 (Jan–Mar 2026)"},
+    {"name": "Annual with a January start", "input": {"type": "annual", "start": "2026-01-01", "end": "2026-12-31", "fyStartMonth": 1}, "expected": "Annual FY2026 (Jan–Dec 2026)"}
+  ],
+  "deadline": [
+    {"name": "Sent 1 Dec with a 10-day window closes 11 Dec at 23:59", "input": {"sentAt": "2026-12-01T10:00:00+05:30", "window": {"mode": "days", "days": 10}}, "expected": "2026-12-11T23:59:00+05:30"},
+    {"name": "A 7-day window", "input": {"sentAt": "2026-12-01T10:00:00+05:30", "window": {"mode": "days", "days": 7}}, "expected": "2026-12-08T23:59:00+05:30"},
+    {"name": "A 1-day window closes the next day", "input": {"sentAt": "2026-12-01T10:00:00+05:30", "window": {"mode": "days", "days": 1}}, "expected": "2026-12-02T23:59:00+05:30"},
+    {"name": "The send date is judged in India time (just after midnight there)", "input": {"sentAt": "2026-11-30T20:00:00+00:00", "window": {"mode": "days", "days": 10}}, "expected": "2026-12-11T23:59:00+05:30"},
+    {"name": "Sent late in the India evening still counts from that day", "input": {"sentAt": "2026-12-01T18:00:00+00:00", "window": {"mode": "days", "days": 10}}, "expected": "2026-12-11T23:59:00+05:30"},
+    {"name": "A window can cross into the next year", "input": {"sentAt": "2026-12-25T09:00:00+05:30", "window": {"mode": "days", "days": 10}}, "expected": "2027-01-04T23:59:00+05:30"},
+    {"name": "A fixed end is the deadline whatever the send date", "input": {"sentAt": "2026-12-01T10:00:00+05:30", "window": {"mode": "fixed", "fixedEnd": "2026-12-20T18:00:00+05:30"}}, "expected": "2026-12-20T18:00:00+05:30"}
+  ],
+  "daysLeft": [
+    {"name": "On 8 Dec a form closing 11 Dec shows 3 days left", "input": {"deadline": "2026-12-11T23:59:00+05:30", "now": "2026-12-08T10:00:00+05:30"}, "expected": {"days": 3, "label": "3 days left"}},
+    {"name": "On the send date of a 10-day window", "input": {"deadline": "2026-12-11T23:59:00+05:30", "now": "2026-12-01T10:00:00+05:30"}, "expected": {"days": 10, "label": "10 days left"}},
+    {"name": "The day before shows 1 day left", "input": {"deadline": "2026-12-11T23:59:00+05:30", "now": "2026-12-10T12:00:00+05:30"}, "expected": {"days": 1, "label": "1 day left"}},
+    {"name": "On 11 Dec it shows Due today", "input": {"deadline": "2026-12-11T23:59:00+05:30", "now": "2026-12-11T09:00:00+05:30"}, "expected": {"days": 0, "label": "Due today"}},
+    {"name": "Days are counted in India time (already 11 Dec there)", "input": {"deadline": "2026-12-11T23:59:00+05:30", "now": "2026-12-10T20:00:00+00:00"}, "expected": {"days": 0, "label": "Due today"}},
+    {"name": "After the deadline day it is overdue", "input": {"deadline": "2026-12-11T23:59:00+05:30", "now": "2026-12-12T00:10:00+05:30"}, "expected": {"days": -1, "label": "Overdue"}}
+  ]
+}
