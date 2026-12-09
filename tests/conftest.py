@@ -123,6 +123,8 @@ def _clean_cohorts_tables(app):
         yield
         for table in _COHORT_MODULE_TABLES_FK_ORDER:
             db.session.execute(text(f"DELETE FROM {table}"))
+        # Appraisal templates made by tests; the shared one seeded by the migration (no creator) stays.
+        db.session.execute(text("DELETE FROM appraisal_templates WHERE created_by_id IS NOT NULL"))
         from app.storage_imports.models import StorageImportSlot
         db.session.add_all([StorageImportSlot(kind="kairon"), StorageImportSlot(kind="manual")])
         db.session.execute(text("DELETE FROM stage_target_rules"))

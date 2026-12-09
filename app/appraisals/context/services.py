@@ -1,6 +1,7 @@
 from flask_smorest import abort
 
 from app.appraisals import access
+from app.appraisals.assignments import services as assignment_services
 from app.appraisals.context.models import ProjectGrant
 from app.appraisals.context.schemas import ContextSchema, GrantRowSchema
 from app.appraisals.events import services as events
@@ -12,8 +13,8 @@ NO_LEVEL = "none"
 
 
 def badge_counts(user):
-    """Reviews waiting for `user` and their unread appraisal notices; nothing produces either yet."""
-    return {"reviews_waiting": 0, "unread_notices": 0}
+    """Responses waiting for `user`'s review as manager, and their unread appraisal notices (none yet)."""
+    return {"reviews_waiting": assignment_services.waiting_for_manager_count(user), "unread_notices": 0}
 
 
 def context_for(user):

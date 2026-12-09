@@ -99,6 +99,30 @@ def can_build_forms(user, project):
     return level_satisfies(project_level(user, project), FORM_BUILD_LEVEL)
 
 
+# ---- responses ---------------------------------------------------------------
+
+# Who sees a sent form's responses list: a manager of the project for now. Lower it (and widen
+# the list for a lead's team) when admins with a grant and leads get the list.
+RESPONSES_VIEW_LEVEL = LEVEL_MANAGER
+
+
+def reviews_as_manager(user, project):
+    """True when `user` reviews, requests changes on and finalises `project`'s responses."""
+    return project_level(user, project) == LEVEL_MANAGER
+
+
+def manager_project_ids(user):
+    """Ids of the projects whose responses wait on `user` as manager."""
+    return [project.id for project, level in project_levels(user) if level == LEVEL_MANAGER]
+
+
+# ---- templates ---------------------------------------------------------------
+
+def can_share_templates(user):
+    """Marking a template shared with every project (the approval), or no longer shared: Super Admin only."""
+    return role_type(user) == "super_admin"
+
+
 # ---- assignments ---------------------------------------------------------------
 
 def assignment_access(user, assignment_id):
