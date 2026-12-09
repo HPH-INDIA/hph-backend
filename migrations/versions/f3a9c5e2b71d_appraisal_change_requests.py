@@ -7,13 +7,13 @@ The table follows the backend-only access model: RLS on, nothing granted to PUBL
 access for hph_app when that role exists.
 
 Revision ID: f3a9c5e2b71d
-Revises: c3f81a6d27e4
+Revises: 7afd58cc7a64
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "f3a9c5e2b71d"
-down_revision = "c3f81a6d27e4"
+down_revision = "7afd58cc7a64"
 branch_labels = None
 depends_on = None
 
