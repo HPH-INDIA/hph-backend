@@ -12,7 +12,9 @@ The shapes (camel-case JSON, option and row keys rather than labels):
 - number: a number within min and max, with no more decimal places than allowed
 - date: "YYYY-MM-DD" within the earliest and latest dates
 - goal: {"goal"?, "target"?, "achieved"?: text, "selfRating"?: whole number 1..5 or null}
-- file: refused until attaching files is open
+- file: [{"id": file id, "name"?, "contentType"?, "size"?}], each file once, no more than maxFiles. The files are
+  attached through their own endpoint; a saved list must refer to files already attached to that question, and is
+  stored as the full references (files/services.file_answer)
 
 A draft may be partial (a grid with some rows rated, a goal with some parts); whether a value counts
 as answered is ``rules.answered``. ``None`` clears an answer and is always accepted.
@@ -171,8 +173,17 @@ def _goal(value, _settings):
         _point(answer["selfRating"], GOAL_SELF_RATING_SCALE, f"Rate yourself with a whole number from 1 to {GOAL_SELF_RATING_SCALE}.")
 
 
-def _file(_value, _settings):
-    raise AnswerError("Attaching files is not open yet.")
+FILE_REFERENCE_KEYS = ("id", "name", "contentType", "size")
+
+
+def _file(value, settings):
+    if not isinstance(value, list) or not all(isinstance(ref, dict) and set(ref) <= set(FILE_REFERENCE_KEYS)
+                                              and _is_whole(ref.get("id")) for ref in value):
+        raise AnswerError("Attach files with Attach file.")
+    if len({ref["id"] for ref in value}) != len(value):
+        raise AnswerError("Attach each file once.")
+    if settings.get("maxFiles") and len(value) > settings["maxFiles"]:
+        raise AnswerError(f"Attach no more than {settings['maxFiles']} {'file' if settings['maxFiles'] == 1 else 'files'}.")
 
 
 CHECKS = {

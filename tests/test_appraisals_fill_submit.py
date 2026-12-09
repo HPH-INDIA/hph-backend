@@ -33,7 +33,7 @@ QUESTIONS = [
     q("q_number", "number", {"min": 0, "max": 400, "decimals": 1}),
     q("q_date", "date", {"earliest": "2026-10-01", "latest": "2026-12-31"}),
     q("q_goal", "goal"),
-    q("q_file", "file", {"kinds": ["pdf"], "maxFiles": 2}),
+    q("q_file", "file", {"kinds": ["pdf"], "maxFiles": 2}, mandatory=False),
     q("q_optional", "short", mandatory=False),
     q("q_plain", "rating", {"scale": 3}, mandatory=False),
     q("q_manager", "long", answered_by="manager"),
@@ -279,7 +279,7 @@ def test_submit_lists_each_unanswered_mandatory_question_with_its_wording(app, w
     assert db.session.get(AppraisalAssignment, sent["a"]).status == "in_progress"
 
 
-def test_an_unanswered_optional_or_file_question_does_not_block_submission(app, world, sent):
+def test_an_unanswered_optional_question_does_not_block_submission(app, world, sent):
     client = login(app, world, "coder_a")
     save_answers(client, sent["a"], FULL_ANSWERS)
     status, body = submit(client, sent["a"])
