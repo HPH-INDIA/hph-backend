@@ -39,6 +39,7 @@ _COHORT_MODULE_TABLES_FK_ORDER = (
     # Appraisals.
     "appraisal_events",
     "appraisal_project_grants",
+    "appraisal_admin_comments",
     "appraisal_feedback_points",
     "appraisal_reviews",
     "appraisal_files",

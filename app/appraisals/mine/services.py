@@ -7,6 +7,7 @@ answers; anyone else sees them only once submitted, and only the submitted versi
 from flask_smorest import abort
 
 from app.appraisals import access, rules
+from app.appraisals.admin_comments import services as admin_comments
 from app.appraisals.answers import services as answers
 from app.appraisals.answers.shapes import AnswerError, check_answer
 from app.appraisals.assignments.models import (IN_PROGRESS, LEAD_REVIEWED, NOT_STARTED, RESUBMITTED, SUBMITTED, WITH_LEAD,
@@ -122,7 +123,8 @@ def serialize_assignment(assignment, is_assignee, now):
 def get_assignment(user, assignment_id):
     assignment, is_assignee = access.assignment_access(user, assignment_id)
     return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
-            **reviews.for_viewer(user, assignment, is_assignee)}
+            **reviews.for_viewer(user, assignment, is_assignee),
+            **admin_comments.for_viewer(user, assignment, is_assignee)}
 
 
 def _writable(user, assignment_id, now):

@@ -332,7 +332,7 @@ def test_unknown_forms_and_projects_are_not_found(app, world):
 
 def test_an_admin_with_a_grant_reads_forms_and_one_without_is_refused(app, world):
     from app.appraisals.context.models import ProjectGrant
-    db.session.add(ProjectGrant(project_id=world["coding"].id, admin_id=world["users"]["admin_reader"].id, level="create"))
+    db.session.add(ProjectGrant(project_id=world["coding"].id, admin_id=world["users"]["admin_reader"].id, level="write"))
     db.session.commit()
     form = create_form(login(app, world, "manager"), world["coding"])
     reader = login(app, world, "admin_reader")
