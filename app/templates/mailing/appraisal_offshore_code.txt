@@ -1,0 +1,7 @@
+Vitalyse Health
+
+Your one-time code is: {{ code }}
+
+Enter it on the review page. It works for {{ minutes }} minutes.
+
+If you did not ask for this code, you can ignore this email. Please do not share it.
