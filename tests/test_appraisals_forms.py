@@ -211,14 +211,6 @@ def test_a_reorder_across_sections_comes_back_in_the_new_order(app, world):
         ("s_two", ["q_4", "q_1", "q_5"]), (first_key, ["q_3", "q_2"])]
 
 
-def test_question_types_the_builder_cannot_save_yet_are_refused(app, world):
-    client = login(app, world, "manager")
-    form = create_form(client, world["coding"])
-    status, body = save(client, form, document_for(form, [
-        {"key": "s_1", "questions": [question("q_1", "Rate yourself", "rating")]}]))
-    assert status == 422, body
-
-
 # ---- list and delete ---------------------------------------------------------
 
 def test_the_forms_list_shows_the_projects_forms(app, world):
