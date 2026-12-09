@@ -37,6 +37,8 @@ def world(app):
     make("employee", "employee", coding, lead)
     make("other_manager", "manager", rcm)
     make("super_admin", "super_admin", None)
+    make("admin_reader", "admin", None)
+    make("admin_without_grant", "admin", None)
     db.session.commit()
     return {"users": users, "coding": coding, "rcm": rcm}
 
@@ -286,3 +288,21 @@ def test_unknown_forms_and_projects_are_not_found(app, world):
     client = login(app, world, "manager")
     assert client.get("/api/appraisals/forms/999999999")[0] == 404
     assert client.get("/api/appraisals/projects/999999999/forms")[0] == 404
+
+
+def test_an_admin_with_a_grant_reads_forms_and_one_without_is_refused(app, world):
+    from app.appraisals.context.models import ProjectGrant
+    db.session.add(ProjectGrant(project_id=world["coding"].id, admin_id=world["users"]["admin_reader"].id, level="create"))
+    db.session.commit()
+    form = create_form(login(app, world, "manager"), world["coding"])
+    reader = login(app, world, "admin_reader")
+    status, body = reader.get(forms_url(world["coding"]))
+    assert status == 200, body
+    assert body["data"]["canCreate"] is False
+    assert reader.get(form_url(form))[0] == 200
+    assert reader.post(forms_url(world["coding"]), {})[0] == 403
+    assert save(reader, form, document_for(form, form["sections"]))[0] == 403
+    assert reader.get(forms_url(world["rcm"]))[0] == 403
+    outsider = login(app, world, "admin_without_grant")
+    assert outsider.get(forms_url(world["coding"]))[0] == 403
+    assert outsider.get(form_url(form))[0] == 403

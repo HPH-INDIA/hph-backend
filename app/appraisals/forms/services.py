@@ -7,7 +7,6 @@ from app.appraisals import access
 from app.appraisals.forms.models import AppraisalForm, AppraisalFormQuestion, AppraisalFormSection
 from app.extensions import db
 from app.roles.models import Role
-from app.users.models import Project
 
 BLANK_TITLE = "Untitled appraisal form"
 FIRST_SECTION_TITLE = "Section 1"
@@ -23,20 +22,11 @@ def _iso(value):
 
 # ---- reading -----------------------------------------------------------------
 
-def project_for(user, project_id, may=access.can_view_forms):
-    project = db.session.get(Project, project_id)
-    if project is None:
-        abort(404, message="Project not found.")
-    if not may(user, project.id):
-        abort(403, message="You don't have access to this project's appraisal forms.")
-    return project
-
-
-def form_for(user, form_id, may=access.can_view_forms):
+def form_for(user, form_id, needed=access.FORM_VIEW_LEVEL):
     form = db.session.get(AppraisalForm, form_id)
     if form is None:
         abort(404, message="Form not found.")
-    if not may(user, form.project_id):
+    if not access.level_satisfies(access.project_level(user, form.project), needed):
         abort(403, message="You don't have access to this form.")
     return form
 
@@ -49,7 +39,7 @@ def _role_titles(role_ids):
 
 
 def serialize_summary(form, user):
-    can_build = access.can_build_forms(user, form.project_id)
+    can_build = access.can_build_forms(user, form.project)
     return {
         "id": form.id,
         "projectId": form.project_id,
@@ -106,7 +96,7 @@ def serialize_form(form, user):
 
 
 def list_forms(user, project_id, args):
-    project = project_for(user, project_id)
+    project = access.require_project_level(user, project_id, access.FORM_VIEW_LEVEL)
     query = AppraisalForm.query.filter(AppraisalForm.project_id == project.id)
     if args.get("status"):
         query = query.filter(AppraisalForm.status.in_(args["status"]))
@@ -115,13 +105,13 @@ def list_forms(user, project_id, args):
     forms = (query.order_by(AppraisalForm.updated_at.desc(), AppraisalForm.id.desc())
              .offset((page - 1) * page_size).limit(page_size).all())
     return {"items": [serialize_summary(form, user) for form in forms], "total": total, "page": page,
-            "pageSize": page_size, "canCreate": access.can_build_forms(user, project.id)}
+            "pageSize": page_size, "canCreate": access.can_build_forms(user, project)}
 
 
 # ---- writing -----------------------------------------------------------------
 
 def create_form(user, project_id, data):
-    project = project_for(user, project_id, access.can_build_forms)
+    project = access.require_project_level(user, project_id, access.FORM_BUILD_LEVEL)
     form = AppraisalForm(project_id=project.id, title=BLANK_TITLE, source=data.get("source", "blank"),
                          created_by_id=user.id, updated_by_id=user.id)
     form.sections.append(AppraisalFormSection(key=new_key("s"), title=FIRST_SECTION_TITLE, position=0))
@@ -133,7 +123,7 @@ def create_form(user, project_id, data):
 
 
 def _editable(user, form_id):
-    form = form_for(user, form_id, access.can_build_forms)
+    form = form_for(user, form_id, access.FORM_BUILD_LEVEL)
     if form.status != "draft":
         abort(409, message="Only a draft form can be changed.")
     return form
