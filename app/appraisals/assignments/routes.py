@@ -5,7 +5,7 @@ from flask.views import MethodView
 from app.appraisals import bp
 from app.appraisals.access import APPRAISAL_ROLE_TYPES
 from app.appraisals.assignments import services
-from app.appraisals.assignments.schemas import SendSchema
+from app.appraisals.assignments.schemas import ResponsesQuerySchema, SendSchema
 from app.appraisals.common import DataEnvelopeSchema, ok
 from app.auth import require_feature, require_role_types
 
@@ -28,3 +28,13 @@ class FormSend(MethodView):
     def post(self, data, form_id):
         result, message = services.send_form(g.user, form_id, data)
         return ok(result, message)
+
+
+@bp.route("/forms/<int:form_id>/assignments")
+class FormResponses(MethodView):
+    @require_feature("appraisals", access="read")
+    @require_role_types(*APPRAISAL_ROLE_TYPES)
+    @bp.arguments(ResponsesQuerySchema, location="query")
+    @bp.response(200, DataEnvelopeSchema)
+    def get(self, args, form_id):
+        return ok(services.list_responses(g.user, form_id, args), "Responses retrieved.")

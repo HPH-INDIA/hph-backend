@@ -6,7 +6,9 @@ widen with it. The clock is ``forms.services.india_now`` so tests can move it.
 from flask_smorest import abort
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import NOT_STARTED, AppraisalAssignment
+from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, NOT_STARTED,
+                                              NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES,
+                                              AppraisalAssignment, display_status)
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
@@ -163,3 +165,109 @@ def send_form(user, form_id, data):
     count = len(user_ids)
     message = f"Sent to {count} {'person' if count == 1 else 'people'}. Window closes {_day(closes)}."
     return {**form_services.serialize_form(form, user), "sentTo": count}, message
+
+
+# ---- the responses list ------------------------------------------------------
+
+# Each filter tab's stored statuses (None: every status). Overdue is not a tab: overdue people
+# stay in their stored status's tab.
+TAB_STATUSES = {
+    "all": None,
+    "review": WAITING_FOR_MANAGER_STATUSES,
+    "pending": NOT_SUBMITTED_STATUSES,
+    "changes": (CHANGES_REQUESTED,),
+    "finalised": FINALISED_STATUSES,
+}
+# Each stat tile counts the rows of one tab, so a tile always matches its tab. Add a tile here.
+TILES = (("sent", "all"), ("notSubmitted", "pending"), ("waitingForReview", "review"),
+         ("changesRequested", "changes"), ("finalised", "finalised"))
+
+
+def _escape_like(text):
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _people(form, args):
+    """The form's assignments narrowed by role and search (not by tab), joined to the employee."""
+    query = (AppraisalAssignment.query.join(User, User.id == AppraisalAssignment.employee_id)
+             .filter(AppraisalAssignment.form_id == form.id))
+    if args.get("role_id") is not None:
+        query = query.filter(AppraisalAssignment.role_id == args["role_id"])
+    search = (args.get("search") or "").strip()
+    if search:
+        pattern = f"%{_escape_like(search)}%"
+        full_name = db.func.concat(User.first_name, " ", User.last_name)
+        query = query.filter(db.or_(full_name.ilike(pattern, escape="\\"),
+                                    User.emp_id.ilike(pattern, escape="\\")))
+    return query
+
+
+def _in_tab(query, tab):
+    statuses = TAB_STATUSES[tab]
+    return query if statuses is None else query.filter(AppraisalAssignment.status.in_(statuses))
+
+
+def _counts(query):
+    by_status = dict(query.with_entities(AppraisalAssignment.status, db.func.count())
+                     .group_by(AppraisalAssignment.status).order_by(None).all())
+    return {tile: sum(number for status, number in by_status.items()
+                      if TAB_STATUSES[tab] is None or status in TAB_STATUSES[tab])
+            for tile, tab in TILES}
+
+
+def _form_roles(form):
+    rows = (db.session.query(AppraisalAssignment.role_id, AppraisalAssignment.role_title)
+            .filter(AppraisalAssignment.form_id == form.id, AppraisalAssignment.role_id.isnot(None))
+            .distinct().all())
+    return sorted(({"id": role_id, "title": title} for role_id, title in rows),
+                  key=lambda role: (role["title"] or "", role["id"]))
+
+
+def _india_iso(moment):
+    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
+
+
+def serialize_response_row(assignment, user, now):
+    """One person's row: who, role at send, stored and shown status, submission, and what the caller may do."""
+    submitted = assignment.status not in NOT_SUBMITTED_STATUSES
+    return {
+        "id": assignment.id,
+        "employeeId": assignment.employee_id,
+        "name": _name(assignment.employee),
+        "empId": assignment.employee.emp_id,
+        "roleId": assignment.role_id,
+        "role": assignment.role_title,
+        "status": assignment.status,
+        "displayStatus": display_status(assignment.status, assignment.deadline, now),
+        "submittedAt": _india_iso(assignment.latest_submitted_at),
+        "deadline": _india_iso(assignment.deadline),
+        "canOpen": submitted,
+        "canReview": (assignment.status in WAITING_FOR_MANAGER_STATUSES
+                      and access.reviews_as_manager(user, assignment.project)),
+    }
+
+
+def list_responses(user, form_id, args):
+    """A form's responses: one page of rows for the chosen tab, role and search, and the tile counts
+    over the same role and search, so each tile equals its tab's total."""
+    form = form_services.form_for(user, form_id, access.RESPONSES_VIEW_LEVEL)
+    people = _people(form, args)
+    rows = _in_tab(people, args.get("filter", "all"))
+    total = rows.count()
+    page, page_size = args.get("page", 1), args.get("page_size", 25)
+    assignments = (rows.order_by(User.first_name, User.last_name, User.id)
+                   .offset((page - 1) * page_size).limit(page_size).all())
+    now = form_services.india_now()
+    return {"items": [serialize_response_row(assignment, user, now) for assignment in assignments],
+            "total": total, "page": page, "pageSize": page_size,
+            "counts": _counts(people), "roles": _form_roles(form)}
+
+
+def waiting_for_manager_count(user):
+    """Responses waiting on `user` as manager across their projects' sent forms."""
+    project_ids = access.manager_project_ids(user)
+    if not project_ids:
+        return 0
+    return (AppraisalAssignment.query.join(AppraisalForm, AppraisalForm.id == AppraisalAssignment.form_id)
+            .filter(AppraisalForm.project_id.in_(project_ids), AppraisalForm.status == "sent",
+                    AppraisalAssignment.status.in_(WAITING_FOR_MANAGER_STATUSES)).count())
