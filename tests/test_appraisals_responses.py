@@ -283,6 +283,7 @@ def test_a_row_shows_the_person_role_status_and_submission(app, world):
         "roleId": world["roles"]["coder"].id, "role": world["roles"]["coder"].title,
         "status": "submitted", "displayStatus": "submitted", "submittedAt": "2026-12-09T11:30:00+05:30",
         "deadline": "2026-12-18T23:59:00+05:30", "canOpen": True, "canReview": True, "canRemind": False,
+        "offshore": {"in": 0, "sent": 0},
     }
     waiting = rows[world["users"]["not_started"].id]
     assert waiting["submittedAt"] is None and waiting["canOpen"] is False and waiting["canReview"] is False
