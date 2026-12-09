@@ -6,11 +6,21 @@ here, so versions are handled in one place.
 from app.appraisals import rules
 from app.appraisals.answers.models import AppraisalAnswer
 from app.appraisals.assignments.models import CHANGES_REQUESTED
+from app.appraisals.forms.models import AppraisalFormQuestion
 from app.extensions import db
+
+EMPLOYEE, MANAGER, OFFSHORE = "employee", "manager", "offshore"
+
+
+def questions_answered_by(form, answered_by):
+    """The form's questions answered by `answered_by` (employee, manager or offshore), in section order then question
+    order."""
+    return [question for section in form.sections for question in section.questions if question.answered_by == answered_by]
+
 
 def employee_questions(form):
     """The form's employee-answered questions, in section order then question order."""
-    return [question for section in form.sections for question in section.questions if question.answered_by == "employee"]
+    return questions_answered_by(form, EMPLOYEE)
 
 
 def _rule_shape(question):
@@ -36,11 +46,14 @@ def submitted_version(assignment):
     return assignment.answer_version - 1 if assignment.status == CHANGES_REQUESTED else assignment.answer_version
 
 
-def answers_in_force(assignment, up_to=None):
+def answers_in_force(assignment, up_to=None, answered_by=EMPLOYEE):
     """({question key: value}, last saved time) of each question's highest-version row up to version
-    `up_to` (default: the current version). A cleared answer is left out."""
+    `up_to` (default: the current version). A cleared answer is left out. Only questions answered by `answered_by` are
+    read: the employee's by default, so the manager's answers (stored here too) never reach a reader of the employee's."""
     up_to = assignment.answer_version if up_to is None else up_to
-    rows = (AppraisalAnswer.query.filter(AppraisalAnswer.assignment_id == assignment.id, AppraisalAnswer.version <= up_to)
+    rows = (AppraisalAnswer.query.join(AppraisalFormQuestion, AppraisalFormQuestion.id == AppraisalAnswer.question_id)
+            .filter(AppraisalAnswer.assignment_id == assignment.id, AppraisalAnswer.version <= up_to,
+                    AppraisalFormQuestion.answered_by == answered_by)
             .order_by(AppraisalAnswer.version).all())
     latest = {}
     for row in rows:

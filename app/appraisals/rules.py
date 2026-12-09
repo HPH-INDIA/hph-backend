@@ -306,10 +306,11 @@ def _check(code, message, keys=()):
     return {"code": code, "keys": list(keys), "message": message}
 
 
-def finalise_checks(questions, answers, review, feedback_count, status):
-    """What still stops the manager finalising (spec, section 7, checks 1-7 and 9), as [{code, keys, message}] in the
-    spec's order; empty when nothing does. `questions` are the visible ones; `review` is {ratings, comments, summary,
-    overallRating, overallReason}."""
+def finalise_checks(questions, answers, review, feedback_count, status, manager_questions=()):
+    """What still stops the manager finalising (spec, section 7, checks 1-9), as [{code, keys, message}] in the
+    spec's order; empty when nothing does. `questions` are the visible employee ones; `manager_questions` the visible
+    manager-answered ones; `review` is {ratings, comments, summary, overallRating, overallReason, answers}, where
+    `answers` holds the manager's answers by question key."""
     ratings, comments = review.get("ratings") or {}, review.get("comments") or {}
     items = rating_items(questions)
     suggestion = suggested_score(items, ratings)
@@ -332,9 +333,20 @@ def finalise_checks(questions, answers, review, feedback_count, status):
     extremes = extreme_questions(items, ratings, comments)
     if extremes:
         checks.append(_check("extreme_comment", f"Add a comment on {_quoted(questions, extremes)}: a rating of 1 or 5 needs a comment.", extremes))
+    unanswered = unanswered_manager_questions(manager_questions, review.get("answers") or {})
+    if unanswered:
+        noun = "question" if len(unanswered) == 1 else "questions"
+        checks.append(_check("manager_questions", f"Answer the mandatory manager {noun} {_quoted(manager_questions, unanswered)}.",
+                             unanswered))
     if status == "with_lead":
         checks.append(_check("with_lead", "This appraisal is still with the lead. You can finalise once they send their review."))
     return checks
+
+
+def unanswered_manager_questions(questions, answers):
+    """Keys of the mandatory questions among `questions` (the visible manager-answered ones) not answered in `answers`."""
+    return [question["key"] for question in questions
+            if question.get("mandatory") and not answered(question["type"], question.get("settings"), answers.get(question["key"]))]
 
 
 def _plural(count, word):

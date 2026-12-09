@@ -39,6 +39,8 @@ COMPLETE = {
     "comments": {"q_best": "A clear step up this quarter."},
     "summary": "A steady quarter with real ownership of audits.",
     "feedback": [{"kind": "strength", "text": "Owns the audit backlog"}],
+    # the form's mandatory manager-answered question
+    "answers": {"q_notes": "Ready to mentor a new coder."},
 }
 SECRET_COMMENT = "Manager-only remark about speed"
 
@@ -119,7 +121,8 @@ def test_the_manager_opens_a_submitted_response_with_who_it_is_and_an_empty_revi
     assert data["canReview"] is True
     assert data["review"] == {"ratings": {}, "comments": {}, "summary": None, "overallRating": None, "overallReason": None,
                               "feedback": [], "suggestedScore": None, "savedAt": None, "finalisedAt": None, "finalisedBy": None}
-    assert [check["code"] for check in data["finaliseChecks"]] == ["unrated", "overall_rating", "overall_comment", "feedback"]
+    assert [check["code"] for check in data["finaliseChecks"]] == ["unrated", "overall_rating", "overall_comment", "feedback",
+                                                                  "manager_questions"]
     # Every employee question except the file upload is rated; each grid row on its own.
     assert data["finaliseChecks"][0]["keys"] == ["q_rate", "q_best", "q_grid:r_1", "q_grid:r_2", "q_grid:r_3"]
 
@@ -266,7 +269,7 @@ def test_finalising_locks_the_appraisal_and_records_who_when_the_score_and_an_ev
 def test_finalise_lists_everything_missing_on_an_empty_review(app, world, submitted):
     status, body = finalise(submitted["manager"], submitted["id"])
     assert status == 422, body
-    assert check_codes(body) == ["unrated", "overall_rating", "overall_comment", "feedback"]
+    assert check_codes(body) == ["unrated", "overall_rating", "overall_comment", "feedback", "manager_questions"]
     assert body["data"]["checks"][0] == {"code": "unrated", "message": "Rate 5 more items.",
                                          "keys": ["q_rate", "q_best", "q_grid:r_1", "q_grid:r_2", "q_grid:r_3"]}
     assert db.session.get(AppraisalAssignment, submitted["id"]).status == "submitted"

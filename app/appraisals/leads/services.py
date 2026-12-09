@@ -113,7 +113,7 @@ NOT_WITH_LEAD = "This appraisal is no longer waiting for your review."
 NOT_THE_LEAD = "Only the lead this appraisal was sent to can review it."
 # The manager's fields a lead's save may not carry, by their names in the request.
 _MANAGER_FIELDS = {"overall_rating": ("overallRating", "overall rating"), "overall_reason": ("overallReason", "overall reason"),
-                   "feedback": ("feedback", "feedback points")}
+                   "feedback": ("feedback", "feedback points"), "answers": ("answers", "answers to manager questions")}
 
 
 def is_lead_caller(user, assignment_id):

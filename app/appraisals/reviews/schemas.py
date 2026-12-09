@@ -17,7 +17,7 @@ class FeedbackPointSchema(Schema):
 
 class SaveReviewSchema(Schema):
     """A partial review: ratings and comments merge per key (null clears one); the other fields replace when sent;
-    feedback, when sent, replaces the whole list in its order. Rating values and keys are checked against the form."""
+    feedback, when sent, replaces the whole list in its order; answers merge per key. Rating values and keys are checked against the form."""
     ratings = fields.Dict(keys=fields.String(validate=validate.Length(min=1, max=140)), values=fields.Raw(allow_none=True),
                           validate=validate.Length(max=MAX_KEYS))
     comments = fields.Dict(keys=fields.String(validate=validate.Length(min=1, max=64)),
@@ -27,3 +27,7 @@ class SaveReviewSchema(Schema):
     overall_rating = fields.Integer(data_key="overallRating", allow_none=True, strict=True, validate=validate.Range(min=1, max=5))
     overall_reason = fields.String(data_key="overallReason", allow_none=True, validate=validate.Length(max=MAX_TEXT))
     feedback = fields.List(fields.Nested(FeedbackPointSchema), validate=validate.Length(max=MAX_FEEDBACK_POINTS))
+    # The manager's answers to manager-answered questions, by question key (null clears one); each is checked against
+    # its question as an employee answer is.
+    answers = fields.Dict(keys=fields.String(validate=validate.Length(min=1, max=64)), values=fields.Raw(allow_none=True),
+                          validate=validate.Length(max=MAX_KEYS))

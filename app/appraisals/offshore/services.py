@@ -17,11 +17,13 @@ from flask_smorest import abort
 from sqlalchemy import func
 
 from app.appraisals import access, rules
+from app.appraisals.answers import services as answers
 from app.appraisals.assignments.models import FINALISED_STATUSES, NOT_SUBMITTED_STATUSES
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.offshore.models import (EXPIRED, EXPIRY_DAYS, LIVE_STATUSES, REVOKED_BY_SENDER, REVOKED_ON_CLOSE,  # noqa: F401
-                                            REVOKED_ON_FINALISE, SUBMITTED, AppraisalOffshoreShare, share_status)
+                                            REVOKED_ON_FINALISE, SUBMITTED, AppraisalOffshoreAnswer,
+                                            AppraisalOffshoreShare, share_status)
 from app.extensions import db
 from app.mailing.tasks import send_email_task
 
@@ -99,6 +101,12 @@ def serialize_share(share, user, now, can_manage=None):
     if status == SUBMITTED:
         review = {"rating": share.rating, "strengths": share.strengths, "improvements": share.improvements,
                   "recommendation": share.recommendation}
+        questions = answers.questions_answered_by(share.assignment.form, answers.OFFSHORE)
+        if questions:
+            given = {row.question.key: row.value for row in AppraisalOffshoreAnswer.query.filter_by(share_id=share.id)}
+            # The questions the reviewer was shown (a condition they did not meet hides one), with their answers.
+            review["answers"] = [{"question": form_services.serialize_question(question), "value": given.get(question.key)}
+                                 for question, _ in answers.visible_and_required(questions, given)]
     return {
         "id": share.id, "name": share.reviewer_name, "email": share.reviewer_email, "sections": list(share.sections or []),
         "sentAt": _india_iso(share.sent_at), "expiresAt": _india_iso(share.expires_at), "status": status,
