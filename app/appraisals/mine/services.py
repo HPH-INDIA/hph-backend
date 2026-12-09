@@ -127,8 +127,12 @@ def get_assignment(user, assignment_id):
     assignment, is_assignee = access.assignment_access(user, assignment_id, allow_lead=True)
     if access.reads_as_lead(user, assignment):
         # The lead's view is complete here; nothing added for other viewers below may reach a lead.
+        # The result card's fields (finalisation, overall rating, acknowledgement) are not part of a lead's view.
         from app.appraisals.leads import services as lead_reviews
-        return {**serialize_assignment(assignment, False, form_services.india_now()), **lead_reviews.for_lead(assignment)}
+        view = serialize_assignment(assignment, False, form_services.india_now())
+        for key in results.card_fields(assignment):
+            view.pop(key, None)
+        return {**view, **lead_reviews.for_lead(assignment)}
     from app.appraisals.leads import services as lead_reviews
     return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
             **reviews.for_viewer(user, assignment, is_assignee), **lead_reviews.for_manager(user, assignment, is_assignee),
