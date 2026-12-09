@@ -16,7 +16,9 @@ from tests.test_appraisals_review import (COMPLETE, SENT, clock, finalise, save_
 # What the employee's read of their own assignment may contain. Anything else is a leak.
 EMPLOYEE_KEYS = {"id", "formId", "title", "period", "sentBy", "sentAt", "deadline", "daysLeft", "daysLeftLabel", "overdue",
                  "status", "submittedAt", "finalisedAt", "overallRating", "acknowledgedAt", "form", "sections", "answers",
-                 "savedAt", "answerVersion", "canEdit", "openQuestions", "canAcknowledge", "acknowledgement"}
+                 "savedAt", "answerVersion", "canEdit", "openQuestions", "canAcknowledge", "acknowledgement",
+                 # while changes are requested: the request's round, message, due time and reopened questions
+                 "changeRequest"}
 # Once finalised the manager's review is added, with only these parts.
 EMPLOYEE_REVIEW_KEYS = {"ratings", "comments", "summary", "overallRating", "feedback", "savedAt", "finalisedAt", "finalisedBy"}
 FEEDBACK_KEYS = {"kind", "text", "dueDate"}
