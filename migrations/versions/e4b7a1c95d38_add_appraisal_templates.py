@@ -9,13 +9,13 @@ The new table follows the backend-only access model: RLS on, nothing granted
 to PUBLIC / anon / authenticated, full access for hph_app when that role exists.
 
 Revision ID: e4b7a1c95d38
-Revises: d5f2a8c63e17
+Revises: b8d41f6a2c90
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "e4b7a1c95d38"
-down_revision = "d5f2a8c63e17"
+down_revision = "b8d41f6a2c90"
 branch_labels = None
 depends_on = None
 
