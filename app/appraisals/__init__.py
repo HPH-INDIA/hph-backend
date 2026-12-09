@@ -20,3 +20,4 @@ from flask_smorest import Blueprint
 bp = Blueprint("appraisals", __name__, url_prefix="/api/appraisals", description="Project appraisals")
 
 from app.appraisals.context import routes as context_routes  # noqa: E402,F401
+from app.appraisals.forms import routes as forms_routes  # noqa: E402,F401

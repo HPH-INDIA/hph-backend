@@ -39,6 +39,9 @@ _COHORT_MODULE_TABLES_FK_ORDER = (
     # Appraisals.
     "appraisal_events",
     "appraisal_project_grants",
+    "appraisal_form_questions",
+    "appraisal_form_sections",
+    "appraisal_forms",
     # IT tickets / practices: links and audit first, then tickets, then practices.
     "manual_record_tickets",
     "it_ticket_events",
