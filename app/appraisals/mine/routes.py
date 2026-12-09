@@ -5,6 +5,7 @@ from flask.views import MethodView
 from app.appraisals import bp
 from app.appraisals.access import APPRAISAL_ROLE_TYPES
 from app.appraisals.common import DataEnvelopeSchema, ok
+from app.appraisals.events import services as events
 from app.appraisals.mine import services
 from app.appraisals.mine.schemas import MyListQuerySchema, SaveAnswersSchema
 from app.auth import require_feature, require_role_types
@@ -26,7 +27,9 @@ class Assignment(MethodView):
     @require_role_types(*APPRAISAL_ROLE_TYPES)
     @bp.response(200, DataEnvelopeSchema)
     def get(self, assignment_id):
-        return ok(services.get_assignment(g.user, assignment_id), "Appraisal retrieved.")
+        view = services.get_assignment(g.user, assignment_id)
+        events.record_view(g.user, assignment_id)
+        return ok(view, "Appraisal retrieved.")
 
 
 @bp.route("/assignments/<int:assignment_id>/answers")

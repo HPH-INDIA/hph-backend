@@ -228,3 +228,29 @@ def require_offshore_sharer(user, assignment_id):
     if not can_share_offshore(user, assignment.project):
         abort(403, message="Only the manager or an admin with Create access can share with offshore reviewers.")
     return assignment
+
+
+# ---- history -------------------------------------------------------------------
+
+def leads_assignment(user, assignment):
+    """True when `user` is the assignment's lead: the lead fixed on it at submission, or the active lead in the same
+    project the employee reports to."""
+    if role_type(user) != LEVEL_LEAD or user.project_id != assignment.project_id:
+        return False
+    return assignment.lead_id == user.id or assignment.employee.reports_to_id == user.id
+
+
+def history_viewer(user, assignment_id):
+    """(assignment, viewer kind) for someone who may read its history: "full" for anyone who may view the project's
+    forms (manager, any grant, Super Admin), "lead" for its lead (no admin or offshore entries). The employee has no
+    history. Aborts 404 for an unknown assignment and 403 for anyone else."""
+    from app.appraisals.assignments.models import AppraisalAssignment
+    assignment = db.session.get(AppraisalAssignment, assignment_id)
+    if assignment is None:
+        abort(404, message="Appraisal not found.")
+    if assignment.employee_id != user.id:
+        if level_satisfies(project_level(user, assignment.project), FORM_VIEW_LEVEL):
+            return assignment, "full"
+        if leads_assignment(user, assignment):
+            return assignment, "lead"
+    abort(403, message="You don't have access to this appraisal's history.")
