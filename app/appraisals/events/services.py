@@ -30,3 +30,15 @@ def record(action, actor=None, *, project=None, form=None, assignment=None, deta
                            details=details or {}, ip_address=ip_address)
     db.session.add(event)
     return event
+
+
+def record_view(user, assignment_id):
+    """Record that `user` opened a response, for the audit trail only (never shown in the history). The assignee
+    reading their own appraisal is not a view. Call it after the read has passed its access check."""
+    from app.appraisals.assignments.models import AppraisalAssignment
+    assignment = db.session.get(AppraisalAssignment, assignment_id)
+    if assignment is None or assignment.employee_id == user.id:
+        return
+    record("response_viewed", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
+           details={"status": assignment.status})
+    db.session.commit()
