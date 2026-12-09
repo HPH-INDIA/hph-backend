@@ -225,7 +225,7 @@ def test_the_forms_list_shows_the_projects_forms(app, world):
     row = data["items"][0]
     assert row["id"] == form["id"]
     assert row["title"] == "Untitled appraisal form" and row["status"] == "draft"
-    assert row["period"] == {"type": None, "start": None, "end": None}
+    assert row["period"] == form["period"]
     assert row["roles"] == [] and row["deadline"] is None and row["progress"] is None
     assert row["canEdit"] is True and row["canDelete"] is True
 
