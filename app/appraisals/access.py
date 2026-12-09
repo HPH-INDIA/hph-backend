@@ -47,3 +47,24 @@ def may_have_own_assignments(user):
 
 def can_manage_grants(user):
     return role_type(user) == "super_admin"
+
+
+# ---- forms -------------------------------------------------------------------
+
+# Levels that see a project's forms, and levels that may create, edit and delete them.
+# Admins with Create join FORM_BUILD_LEVELS when admin building is switched on.
+FORM_VIEW_LEVELS = (LEVEL_MANAGER, LEVEL_READ, "write", "create")
+FORM_BUILD_LEVELS = (LEVEL_MANAGER,)
+
+
+def project_level(user, project_id):
+    """`user`'s level on the project with `project_id`, or None when they cannot act on it."""
+    return next((level for project, level in project_levels(user) if project.id == project_id), None)
+
+
+def can_view_forms(user, project_id):
+    return project_level(user, project_id) in FORM_VIEW_LEVELS
+
+
+def can_build_forms(user, project_id):
+    return project_level(user, project_id) in FORM_BUILD_LEVELS
