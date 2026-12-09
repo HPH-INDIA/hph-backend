@@ -238,6 +238,36 @@ def test_a_draft_can_be_deleted(app, world):
     assert client.get(forms_url(world["coding"]))[1]["data"]["total"] == 0
 
 
+# ---- events ------------------------------------------------------------------
+
+def form_events(form):
+    from app.appraisals.events.models import AppraisalEvent
+    return AppraisalEvent.query.filter_by(form_id=form["id"]).order_by(AppraisalEvent.id).all()
+
+
+def assert_recorded_by_manager(event, world):
+    assert event.project_id == world["coding"].id
+    assert event.actor_kind == "user" and event.actor_id == world["users"]["manager"].id
+    assert event.ip_address == "127.0.0.1"
+    assert event.created_at is not None
+
+
+def test_creating_a_form_records_an_event(app, world):
+    form = create_form(login(app, world, "manager"), world["coding"])
+    events = form_events(form)
+    assert [event.action for event in events] == ["form_created"]
+    assert_recorded_by_manager(events[0], world)
+
+
+def test_deleting_a_draft_records_an_event_that_outlives_it(app, world):
+    client = login(app, world, "manager")
+    form = create_form(client, world["coding"])
+    assert client.delete(form_url(form))[0] == 200
+    events = form_events(form)
+    assert [event.action for event in events] == ["form_created", "draft_deleted"]
+    assert_recorded_by_manager(events[1], world)
+
+
 def test_a_form_that_is_no_longer_a_draft_cannot_be_saved_or_deleted(app, world):
     from app.appraisals.forms.models import AppraisalForm
     client = login(app, world, "manager")

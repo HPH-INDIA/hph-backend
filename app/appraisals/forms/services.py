@@ -4,6 +4,7 @@ from uuid import uuid4
 from flask_smorest import abort
 
 from app.appraisals import access
+from app.appraisals.events import services as events
 from app.appraisals.forms.models import AppraisalForm, AppraisalFormQuestion, AppraisalFormSection
 from app.extensions import db
 from app.roles.models import Role
@@ -118,6 +119,7 @@ def create_form(user, project_id, data):
     db.session.add(form)
     db.session.flush()
     form.family_id = form.id
+    events.record("form_created", user, project=project, form=form)
     db.session.commit()
     return form
 
@@ -169,5 +171,6 @@ def save_draft(user, form_id, document):
 
 def delete_draft(user, form_id):
     form = _editable(user, form_id)
+    events.record("draft_deleted", user, project=form.project_id, form=form.id)
     db.session.delete(form)
     db.session.commit()
