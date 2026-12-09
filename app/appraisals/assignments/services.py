@@ -83,6 +83,9 @@ def assign_step(user, form_id):
         role["headCount"] += 1
     return {
         "blockers": blockers(form, now),
+        # The roles and people saved when the send was scheduled (kept if the schedule is cancelled).
+        "saved": ({"roleIds": list(form.chosen_roles or []), "userIds": list(form.draft_people)}
+                  if form.draft_people is not None else None),
         "deadline": closes.astimezone(rules.INDIA).isoformat() if closes is not None else None,
         "roles": sorted(roles.values(), key=lambda role: (role["title"], role["id"])),
         "people": [{
@@ -107,14 +110,26 @@ def _names(users):
     return ", ".join(_name(user) for user in users)
 
 
-def send_form(user, form_id, data):
-    """Send a draft now to the people chosen. The recipient list is worked out again here."""
+def _count(count):
+    return f"{count} {'person' if count == 1 else 'people'}"
+
+
+def _india_iso(moment):
+    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
+
+
+def _locked_form(user, form_id, statuses, refusal):
     form = form_services.form_for(user, form_id, access.FORM_BUILD_LEVEL)
     db.session.refresh(form, with_for_update=True)
-    if form.status != "draft":
-        abort(409, message="This form has already been sent.")
-    now = form_services.india_now()
-    missing = blockers(form, now)
+    if form.status not in statuses:
+        abort(409, message=refusal)
+    return form
+
+
+def _checked_recipients(form, data, at):
+    """The people and roles chosen, checked against the rules every send follows (422 on any failure).
+    `at` is when the form goes out; the window is judged from then."""
+    missing = blockers(form, at)
     if missing:
         _refuse(" ".join(missing))
 
@@ -138,33 +153,151 @@ def send_form(user, form_id, data):
     duplicated = [eligible[person_id] for person_id in user_ids if person_id in taken]
     if duplicated:
         _refuse(f"{_names(duplicated)} already have this form for this period.")
+    return [eligible[person_id] for person_id in user_ids], sorted({role.id for role in roles})
 
-    closes = _deadline(form, now)
-    chosen = {role.id for role in roles}
-    for person_id in user_ids:
-        person = eligible[person_id]
+
+def deliver(form, recipients, chosen_role_ids, *, actor, sender_id, sent_at, counted_from, details=None):
+    """The one send, used by Send now and by the scheduled send: an assignment per person, the form
+    marked sent, and the ``form_sent`` event. The deadline counts from `counted_from` (the send time,
+    or the scheduled time). The caller has locked the form row and commits."""
+    closes = _deadline(form, counted_from)
+    chosen = set(chosen_role_ids)
+    for person in recipients:
         db.session.add(AppraisalAssignment(
             form_id=form.id, project_id=form.project_id, employee_id=person.id, role_id=person.role_id,
             role_title=person.role.title, status=NOT_STARTED, deadline=closes,
             added_individually=person.role_id not in chosen))
     form.status = "sent"
-    form.sent_at = now
-    form.sent_by_id = user.id
+    form.sent_at = sent_at
+    form.sent_by_id = sender_id
     form.deadline = closes
     form.chosen_roles = sorted(chosen)
-    form.updated_by_id = user.id
-    deadline_iso = closes.astimezone(rules.INDIA).isoformat()
-    events.record("form_sent", user, project=form.project_id, form=form, details={
-        "people": len(user_ids),
+    form.scheduled_send_at = None
+    events.record("form_sent", actor, project=form.project_id, form=form, details={
+        "people": len(recipients),
         "window": {"mode": form.window_mode, "days": form.window_days,
-                   "fixedEnd": form.window_fixed_end.astimezone(rules.INDIA).isoformat() if form.window_fixed_end else None},
-        "deadline": deadline_iso,
+                   "fixedEnd": _india_iso(form.window_fixed_end) if form.window_fixed_end else None},
+        "deadline": _india_iso(closes),
+        **(details or {}),
     })
+    return closes
+
+
+def send_form(user, form_id, data):
+    """Send a draft, or a scheduled form, now to the people chosen. The recipient list is worked out again here."""
+    form = _locked_form(user, form_id, ("draft", "scheduled"), "This form has already been sent.")
+    now = form_services.india_now()
+    recipients, chosen = _checked_recipients(form, data, now)
+    closes = deliver(form, recipients, chosen, actor=user, sender_id=user.id, sent_at=now, counted_from=now)
+    form.updated_by_id = user.id
     db.session.commit()
     db.session.refresh(form)
-    count = len(user_ids)
-    message = f"Sent to {count} {'person' if count == 1 else 'people'}. Window closes {_day(closes)}."
+    count = len(recipients)
+    message = f"Sent to {_count(count)}. Window closes {_day(closes)}."
     return {**form_services.serialize_form(form, user), "sentTo": count}, message
+
+
+def schedule_send(user, form_id, data):
+    """Save the roles and people chosen and send the form to them later (``jobs.scheduled_send``)."""
+    form = _locked_form(user, form_id, ("draft",), "Only a draft form can be scheduled.")
+    send_at = data["send_at"]
+    if send_at.tzinfo is None:
+        send_at = send_at.replace(tzinfo=rules.INDIA)
+    if send_at <= form_services.india_now():
+        abort(422, messages={"sendAt": ["Choose a send time in the future."]})
+    recipients, chosen = _checked_recipients(form, data, send_at)
+    form.status = "scheduled"
+    form.scheduled_send_at = send_at
+    form.chosen_roles = chosen
+    form.draft_people = [person.id for person in recipients]
+    # Whoever schedules the send is its sender.
+    form.sent_by_id = user.id
+    form.updated_by_id = user.id
+    events.record("form_scheduled", user, project=form.project_id, form=form,
+                  details={"people": len(recipients), "sendAt": _india_iso(send_at)})
+    db.session.commit()
+    db.session.refresh(form)
+    at = send_at.astimezone(rules.INDIA)
+    message = f"Scheduled to send to {_count(len(recipients))} on {_day(at)} at {at:%H:%M}."
+    return form_services.serialize_form(form, user), message
+
+
+def cancel_schedule(user, form_id):
+    """Back to draft, keeping the roles and people chosen."""
+    form = _locked_form(user, form_id, ("scheduled",), "This form is not scheduled.")
+    events.record("form_schedule_cancelled", user, project=form.project_id, form=form,
+                  details={"sendAt": _india_iso(form.scheduled_send_at)})
+    form.status = "draft"
+    form.scheduled_send_at = None
+    form.sent_by_id = None
+    form.updated_by_id = user.id
+    db.session.commit()
+    db.session.refresh(form)
+    return form_services.serialize_form(form, user), "Schedule cancelled. The form is a draft again."
+
+
+# ---- the scheduled send --------------------------------------------------------
+
+NOBODY_LEFT = "Nobody on the saved list can still be sent the form."
+
+
+def due_scheduled_form_ids(now):
+    return [form_id for (form_id,) in db.session.query(AppraisalForm.id)
+            .filter(AppraisalForm.status == "scheduled", AppraisalForm.scheduled_send_at <= now)
+            .order_by(AppraisalForm.scheduled_send_at, AppraisalForm.id).all()]
+
+
+def _skip_reason(person, form, eligible_ids, taken):
+    if person is None or not person.is_active:
+        return "inactive"
+    if person.project_id != form.project_id:
+        return "left the project"
+    if person.id not in eligible_ids:
+        return "no longer an employee or lead"
+    if person.id in taken:
+        return "already has this form for this period"
+    return None
+
+
+def send_scheduled_form(form_id, now):
+    """Send one due scheduled form to its saved people, as the system. Returns "sent", "failed", or None when
+    there was nothing to do (it was cancelled, sent already, or is not due). Safe to run twice: the form row
+    is locked and its status checked again, so only one run can send it."""
+    form = db.session.get(AppraisalForm, form_id, with_for_update=True, populate_existing=True)
+    if form is None or form.status != "scheduled" or form.scheduled_send_at > now:
+        db.session.rollback()
+        return None
+    scheduled_for = form.scheduled_send_at
+    eligible_ids = {person.id for person in assignable_people(form.project_id)}
+    taken = already_assigned(form)
+    saved = list(form.draft_people or [])
+    users = {user.id: user for user in User.query.filter(User.id.in_(saved)).all()} if saved else {}
+    recipients, skipped = [], []
+    for person_id in saved:
+        person = users.get(person_id)
+        reason = _skip_reason(person, form, eligible_ids, taken)
+        if reason is None:
+            recipients.append(person)
+        else:
+            skipped.append({"userId": person_id, "name": _name(person) if person else None, "reason": reason})
+
+    missing = blockers(form, scheduled_for)
+    closes = _deadline(form, scheduled_for)
+    if not missing and closes is not None and closes <= now:
+        missing = [WINDOW_PASSED]
+    if missing or not recipients:
+        form.status = "draft"
+        form.scheduled_send_at = None
+        form.sent_by_id = None
+        events.record("scheduled_send_failed", None, project=form.project_id, form=form, details={
+            "scheduledFor": _india_iso(scheduled_for), "reason": " ".join(missing) or NOBODY_LEFT, "skipped": skipped})
+        db.session.commit()
+        return "failed"
+
+    deliver(form, recipients, form.chosen_roles or [], actor=None, sender_id=form.sent_by_id, sent_at=now,
+            counted_from=scheduled_for, details={"scheduledFor": _india_iso(scheduled_for), "skipped": skipped})
+    db.session.commit()
+    return "sent"
 
 
 # ---- the responses list ------------------------------------------------------
@@ -221,10 +354,6 @@ def _form_roles(form):
             .distinct().all())
     return sorted(({"id": role_id, "title": title} for role_id, title in rows),
                   key=lambda role: (role["title"] or "", role["id"]))
-
-
-def _india_iso(moment):
-    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
 
 
 def serialize_response_row(assignment, user, now):
