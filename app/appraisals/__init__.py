@@ -27,6 +27,8 @@ from app.appraisals.mine import routes as mine_routes  # noqa: E402,F401
 from app.appraisals.deadlines import routes as deadlines_routes  # noqa: E402,F401
 from app.appraisals.files import routes as files_routes  # noqa: E402,F401
 from app.appraisals.reviews import routes as reviews_routes  # noqa: E402,F401
+from app.appraisals.leads import routes as leads_routes  # noqa: E402,F401
 from app.appraisals.offshore import routes as offshore_routes  # noqa: E402,F401
 from app.appraisals.offshore import public_routes as offshore_public_routes  # noqa: E402,F401
 from app.appraisals.events import routes as events_routes  # noqa: E402,F401
+from app.appraisals.results import routes as results_routes  # noqa: E402,F401

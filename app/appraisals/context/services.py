@@ -13,8 +13,10 @@ NO_LEVEL = "none"
 
 
 def badge_counts(user):
-    """Responses waiting for `user`'s review as manager, and their unread appraisal notices (none yet)."""
-    return {"reviews_waiting": assignment_services.waiting_for_manager_count(user), "unread_notices": 0}
+    """Responses waiting for `user`'s review as manager or as lead, and their unread appraisal notices (none yet)."""
+    from app.appraisals.leads import services as lead_reviews
+    return {"reviews_waiting": assignment_services.waiting_for_manager_count(user) + lead_reviews.waiting_for_lead_count(user),
+            "unread_notices": 0}
 
 
 def context_for(user):

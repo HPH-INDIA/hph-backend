@@ -16,6 +16,7 @@ from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
 from app.appraisals.offshore import services as offshore
+from app.appraisals.results import services as results
 from app.appraisals.reviews import services as reviews
 from app.extensions import db
 from app.users.models import User
@@ -31,9 +32,10 @@ NOT_OPEN = "This appraisal has been submitted, so it can no longer be changed."
 
 
 def status_after_submit(assignment):
-    """The status a submission moves the assignment to. Lead review will route some to the lead."""
-    del assignment
-    return SUBMITTED
+    """The status a submission moves the assignment to: a first submission goes to the lead when lead review routes it
+    there (and records the lead), otherwise to the manager."""
+    from app.appraisals.leads import services as lead_reviews
+    return WITH_LEAD if lead_reviews.route_first_submission(assignment) else SUBMITTED
 
 
 def _india_iso(value):
@@ -66,6 +68,7 @@ def _summary(assignment, now):
         **_timing(assignment, now),
         "status": _employee_status(assignment),
         "submittedAt": _india_iso(assignment.latest_submitted_at),
+        **results.card_fields(assignment),
     }
 
 
@@ -121,10 +124,20 @@ def serialize_assignment(assignment, is_assignee, now):
 
 
 def get_assignment(user, assignment_id):
-    assignment, is_assignee = access.assignment_access(user, assignment_id)
+    assignment, is_assignee = access.assignment_access(user, assignment_id, allow_lead=True)
+    if access.reads_as_lead(user, assignment):
+        # The lead's view is complete here; nothing added for other viewers below may reach a lead.
+        # The result card's fields (finalisation, overall rating, acknowledgement) are not part of a lead's view.
+        from app.appraisals.leads import services as lead_reviews
+        view = serialize_assignment(assignment, False, form_services.india_now())
+        for key in results.card_fields(assignment):
+            view.pop(key, None)
+        return {**view, **lead_reviews.for_lead(assignment)}
+    from app.appraisals.leads import services as lead_reviews
     return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
-            **reviews.for_viewer(user, assignment, is_assignee),
-            **offshore.for_viewer(user, assignment, is_assignee)}
+            **reviews.for_viewer(user, assignment, is_assignee), **lead_reviews.for_manager(user, assignment, is_assignee),
+            **offshore.for_viewer(user, assignment, is_assignee),
+            **results.for_caller(user, assignment, is_assignee)}
 
 
 def _writable(user, assignment_id, now):

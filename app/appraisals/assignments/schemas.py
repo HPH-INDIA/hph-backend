@@ -9,7 +9,7 @@ class SendSchema(Schema):
 
 
 # The filter tabs on the responses list, in the order they are shown.
-RESPONSE_TABS = ("all", "review", "pending", "changes", "finalised")
+RESPONSE_TABS = ("all", "review", "lead", "pending", "changes", "finalised")
 
 
 class ResponsesQuerySchema(Schema):
