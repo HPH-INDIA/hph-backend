@@ -4,16 +4,21 @@ audited action must leave exactly one event, in order, with its actor and IP add
 Add your action as a step in ``STEPS`` (in the place it happens in an appraisal's life) when you start recording it:
 the step does the action through the API and names the event it expects and who it expects as the actor.
 """
+import re
 from dataclasses import dataclass
 from typing import Callable
 
 from app.appraisals.assignments.models import AppraisalAssignment
 from app.appraisals.events.models import AppraisalEvent
-from app.extensions import db
+from app.extensions import db, mail
+from tests.conftest import ApiClient
 from tests.test_appraisals_assign_send import create_form, login, send, world  # noqa: F401  (world is a fixture)
 from tests.test_appraisals_review import ANSWERS, COMPLETE, QUESTIONS, clock, url  # noqa: F401  (clock is a fixture)
 
 TEST_CLIENT_IP = "127.0.0.1"
+# The actor of a step done by the offshore reviewer (by email, with no portal account).
+REVIEWER = "offshore reviewer"
+REVIEWER_EMAIL = "audit.reviewer@example.com"
 
 
 @dataclass
@@ -21,7 +26,7 @@ class Step:
     name: str
     act: Callable[[dict], None]
     action: str
-    actor: str | None  # a name in the world's users; None for the system
+    actor: str | None  # a name in the world's users; REVIEWER for the offshore reviewer; None for the system
 
 
 def ok(result):
@@ -66,6 +71,39 @@ def open_response(walk):
     ok(walk["manager"].get(url(walk["id"])))
 
 
+def share_offshore(walk):
+    data = ok(walk["manager"].post(url(walk["id"], "/offshore-shares"), {
+        "name": "Audit Reviewer", "email": REVIEWER_EMAIL, "sections": [walk["form"]["sections"][0]["key"]],
+        "expiresInDays": 7}))
+    walk["token"] = data["link"].rsplit("/review/", 1)[1]
+
+
+def reviewer_call(walk, name, body):
+    """A call from the public review page: no session, in its own app context as in production."""
+    app = walk["app"]
+    with app.app_context():
+        return ApiClient(app.test_client()).post(f"/api/appraisals/offshore-review/{name}", {"token": walk["token"], **body})
+
+
+def open_offshore_link(walk):
+    with mail.record_messages() as outbox:
+        ok(reviewer_call(walk, "open", {}))
+    walk["code"] = re.search(r"\b(\d{6})\b", outbox[0].body).group(1)
+
+
+def wrong_offshore_code(walk):
+    status, body = reviewer_call(walk, "verify", {"code": f"{(int(walk['code']) + 1) % 1_000_000:06d}"})
+    assert status == 422, body
+
+
+def right_offshore_code(walk):
+    walk["secret"] = ok(reviewer_call(walk, "verify", {"code": walk["code"]}))["secret"]
+
+
+def submit_offshore_review(walk):
+    ok(reviewer_call(walk, "submit", {"secret": walk["secret"], "rating": 4, "strengths": "Careful audits"}))
+
+
 def finalise(walk):
     ok(walk["manager"].patch(url(walk["id"], "/review"), {**COMPLETE, "overallRating": 4}))  # a draft is not audited
     ok(walk["manager"].post(url(walk["id"], "/finalise"), {}))
@@ -79,6 +117,11 @@ STEPS = [
     Step("start answering", start_answering, "answers_started", "coder_a"),
     Step("submit", submit, "answers_submitted", "coder_a"),
     Step("open the response", open_response, "response_viewed", "manager"),
+    Step("share with an offshore reviewer", share_offshore, "offshore_shared", "manager"),
+    Step("the reviewer opens the link", open_offshore_link, "offshore_link_opened", REVIEWER),
+    Step("the reviewer enters a wrong code", wrong_offshore_code, "offshore_code_failed", REVIEWER),
+    Step("the reviewer enters the right code", right_offshore_code, "offshore_code_verified", REVIEWER),
+    Step("the reviewer submits a review", submit_offshore_review, "offshore_review_submitted", REVIEWER),
     Step("finalise", finalise, "appraisal_finalised", "manager"),
 ]
 
@@ -92,7 +135,7 @@ def form_events(walk):
 
 
 def test_every_audited_action_on_one_appraisal_leaves_one_event_in_order_with_actor_and_ip(app, world):
-    walk = {"world": world, "manager": login(app, world, "manager"), "employee": login(app, world, "coder_a")}
+    walk = {"app": app, "world": world, "manager": login(app, world, "manager"), "employee": login(app, world, "coder_a")}
     seen = 0
     for step in STEPS:
         step.act(walk)
@@ -100,8 +143,11 @@ def test_every_audited_action_on_one_appraisal_leaves_one_event_in_order_with_ac
         new = form_events(walk)[seen:]
         assert [event.action for event in new] == [step.action], step.name
         (event,) = new
-        expected_actor = world["users"][step.actor].id if step.actor else None
-        assert (event.actor_id, event.actor_kind) == (expected_actor, "user" if step.actor else "system"), step.name
+        if step.actor == REVIEWER:
+            assert (event.actor_id, event.actor_kind, event.actor_email) == (None, "offshore", REVIEWER_EMAIL), step.name
+        else:
+            expected_actor = world["users"][step.actor].id if step.actor else None
+            assert (event.actor_id, event.actor_kind) == (expected_actor, "user" if step.actor else "system"), step.name
         assert event.ip_address == TEST_CLIENT_IP, step.name
         assert event.created_at is not None, step.name
         seen += 1

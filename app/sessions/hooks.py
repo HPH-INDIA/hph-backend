@@ -17,6 +17,12 @@ EXEMPT_PATHS = {
     # app/encryption/hooks.py's ENCRYPTION_EXEMPT_PATHS for the other half
     # of this (it's also the one endpoint exempt from payload encryption).
     ("/api/encryption/current-key", "GET"),
+    # The offshore review page: a reviewer with no portal account opens an emailed link. Fixed paths, POST only,
+    # with the link's token in the (still encrypted) body; see app/appraisals/offshore/public_routes.py.
+    ("/api/appraisals/offshore-review/open", "POST"),
+    ("/api/appraisals/offshore-review/verify", "POST"),
+    ("/api/appraisals/offshore-review/view", "POST"),
+    ("/api/appraisals/offshore-review/submit", "POST"),
 }
 
 
