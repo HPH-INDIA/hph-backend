@@ -373,7 +373,8 @@ def serialize_response_row(assignment, user, now):
         "deadline": _india_iso(assignment.deadline),
         "canOpen": submitted,
         "canReview": (assignment.status in WAITING_FOR_MANAGER_STATUSES
-                      and access.reviews_as_manager(user, assignment.project)),
+                      and access.reviews_as_manager(user, assignment.project) and not access.form_closed(assignment)),
+        "closed": access.form_closed(assignment),
     }
 
 

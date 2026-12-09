@@ -368,11 +368,11 @@ def test_the_forms_list_shows_a_sent_form_with_its_roles_closing_date_and_progre
     assert row["status"] == "sent"
     assert row["roles"] == sorted([world["roles"]["coder"].title, world["roles"]["lead"].title])
     assert row["deadline"] == "2026-12-18T23:59:00+05:30"
-    assert row["progress"] == {"submitted": 0, "total": 3}
+    assert row["progress"] == {"submitted": 0, "finalised": 0, "total": 3}
     assert row["canEdit"] is False
     # Someone who has submitted counts towards progress.
     AppraisalAssignment.query.filter_by(form_id=form["id"], employee_id=world["users"]["lead"].id).one().status = "submitted"
     db.session.commit()
     row = next(item for item in client.get(f"/api/appraisals/projects/{world['project'].id}/forms")[1]["data"]["items"]
                if item["id"] == form["id"])
-    assert row["progress"] == {"submitted": 1, "total": 3}
+    assert row["progress"] == {"submitted": 1, "finalised": 0, "total": 3}

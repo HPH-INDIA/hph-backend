@@ -65,6 +65,8 @@ def _summary(assignment, now):
         **_timing(assignment, now),
         "status": _employee_status(assignment),
         "submittedAt": _india_iso(assignment.latest_submitted_at),
+        # A closed form keeps each assignment's status; this flag says it is locked.
+        "closed": access.form_closed(assignment),
     }
 
 
@@ -84,7 +86,7 @@ def list_mine(user, args):
 
 
 def _can_edit(assignment, now):
-    return assignment.status in OPEN_STATUSES and now <= assignment.deadline
+    return assignment.status in OPEN_STATUSES and now <= assignment.deadline and not access.form_closed(assignment)
 
 
 def _open_questions(assignment, questions):
@@ -128,6 +130,7 @@ def get_assignment(user, assignment_id):
 def _writable(user, assignment_id, now):
     assignment = access.require_assignee(user, assignment_id)
     db.session.refresh(assignment, with_for_update=True)
+    access.refuse_if_closed(assignment)
     # The deadline is checked first, so an overdue change request reads as past its deadline.
     if is_overdue(assignment.status, assignment.deadline, now):
         abort(409, message=DEADLINE_PASSED)
