@@ -187,6 +187,13 @@ def can_write_manager_review(user, assignment):
     return reviews_as_manager(user, assignment.project)
 
 
+def may_acknowledge(user, assignment):
+    """The one rule for "may this person acknowledge this appraisal now": its assignee, once it is finalised and not
+    yet acknowledged. Closing the form does not stop it, so keep any closed-form check out of here."""
+    from app.appraisals.assignments.models import FINALISED
+    return assignment.employee_id == user.id and assignment.status == FINALISED
+
+
 def require_manager_reviewer(user, assignment_id):
     """The assignment, when `user` may save its manager review and finalise it; 404 / 403 otherwise."""
     assignment, _ = assignment_access(user, assignment_id)

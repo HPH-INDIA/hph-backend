@@ -16,6 +16,7 @@ from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
 from app.appraisals.offshore import services as offshore
+from app.appraisals.results import services as results
 from app.appraisals.reviews import services as reviews
 from app.extensions import db
 from app.users.models import User
@@ -66,6 +67,7 @@ def _summary(assignment, now):
         **_timing(assignment, now),
         "status": _employee_status(assignment),
         "submittedAt": _india_iso(assignment.latest_submitted_at),
+        **results.card_fields(assignment),
     }
 
 
@@ -124,7 +126,8 @@ def get_assignment(user, assignment_id):
     assignment, is_assignee = access.assignment_access(user, assignment_id)
     return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
             **reviews.for_viewer(user, assignment, is_assignee),
-            **offshore.for_viewer(user, assignment, is_assignee)}
+            **offshore.for_viewer(user, assignment, is_assignee),
+            **results.for_caller(user, assignment, is_assignee)}
 
 
 def _writable(user, assignment_id, now):

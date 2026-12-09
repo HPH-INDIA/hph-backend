@@ -112,6 +112,7 @@ def test_my_appraisals_lists_the_persons_assignments_with_who_sent_them_and_the_
         "period": sent["form"]["period"]["label"], "sentBy": f"Asn {manager.last_name}",
         "sentAt": "2026-12-08T10:00:00+05:30", "deadline": DEADLINE, "daysLeft": 10, "daysLeftLabel": "10 days left",
         "status": "not_started", "overdue": False, "submittedAt": None,
+        "finalisedAt": None, "overallRating": None, "acknowledgedAt": None,
     }
 
 
