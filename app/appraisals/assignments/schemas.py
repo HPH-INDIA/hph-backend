@@ -18,3 +18,8 @@ class ResponsesQuerySchema(Schema):
     search = fields.String(load_default=None, validate=validate.Length(max=120))
     page = fields.Integer(load_default=1, validate=validate.Range(min=1))
     page_size = fields.Integer(load_default=25, data_key="pageSize", validate=validate.Range(min=1, max=100))
+
+
+class ScheduleSchema(SendSchema):
+    """Send to the people chosen later, at `sendAt` (read as India time when it has no offset)."""
+    send_at = fields.DateTime(data_key="sendAt", required=True)

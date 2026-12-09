@@ -112,12 +112,15 @@ def serialize_summary(form, user):
         "roles": _role_titles(form.chosen_roles),
         "deadline": _india_iso(form.deadline),
         "sentAt": _india_iso(form.sent_at),
+        "scheduledSendAt": _india_iso(form.scheduled_send_at),
         "closedAt": _iso(form.closed_at),
         "progress": _progress(form),
         "createdAt": _iso(form.created_at),
         "updatedAt": _iso(form.updated_at),
         "canEdit": can_build and form.status == "draft",
         "canDelete": can_build and form.status == "draft",
+        # A draft or a scheduled form can still be sent (or scheduled) from the Assign step.
+        "canSend": can_build and form.status in ("draft", "scheduled"),
     }
 
 
@@ -157,7 +160,6 @@ def serialize_form(form, user):
         "activeLeads": active_lead_count(form.project_id),
         "fyStartMonth": form.fy_start_month,
         "window": serialize_window(form),
-        "scheduledSendAt": _iso(form.scheduled_send_at),
         "changeRoundLimit": form.change_round_limit,
         "reminderOffsets": form.reminder_offsets,
         "sections": serialize_sections(form),
