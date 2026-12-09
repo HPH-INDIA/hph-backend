@@ -193,6 +193,24 @@ def test_a_question_keeps_its_key_when_it_moves_to_another_section(app, world):
     assert [(s["key"], [q["key"] for q in s["questions"]]) for s in sections] == [("s_two", ["q_1"])]
 
 
+def test_a_reorder_across_sections_comes_back_in_the_new_order(app, world):
+    client = login(app, world, "manager")
+    form = create_form(client, world["coding"])
+    first_key = form["sections"][0]["key"]
+    save(client, form, document_for(form, [
+        {"key": first_key, "title": "One", "questions": [question("q_1", "A"), question("q_2", "B"), question("q_3", "C")]},
+        {"key": "s_two", "title": "Two", "questions": [question("q_4", "D"), question("q_5", "E")]},
+    ]))
+    status, body = save(client, form, document_for(form, [
+        {"key": "s_two", "title": "Two", "questions": [question("q_4", "D"), question("q_1", "A"), question("q_5", "E")]},
+        {"key": first_key, "title": "One", "questions": [question("q_3", "C"), question("q_2", "B")]},
+    ]))
+    assert status == 200, body
+    sections = client.get(form_url(form))[1]["data"]["sections"]
+    assert [(s["key"], [q["key"] for q in s["questions"]]) for s in sections] == [
+        ("s_two", ["q_4", "q_1", "q_5"]), (first_key, ["q_3", "q_2"])]
+
+
 # ---- list and delete ---------------------------------------------------------
 
 def test_the_forms_list_shows_the_projects_forms(app, world):
