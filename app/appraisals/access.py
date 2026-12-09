@@ -97,3 +97,10 @@ FORM_BUILD_LEVEL = LEVEL_MANAGER
 
 def can_build_forms(user, project):
     return level_satisfies(project_level(user, project), FORM_BUILD_LEVEL)
+
+
+# ---- templates ---------------------------------------------------------------
+
+def can_share_templates(user):
+    """Marking a template shared with every project (the approval), or no longer shared: Super Admin only."""
+    return role_type(user) == "super_admin"
