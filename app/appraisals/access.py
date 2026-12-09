@@ -167,8 +167,10 @@ def require_file_viewer(user, file):
     assignment, is_assignee = assignment_access(user, file.assignment_id)
     if is_assignee:
         return assignment
+    # Any submitted version counts, so a file an earlier version referred to can be opened from "previous answer".
     version = answers.submitted_version(assignment)
-    if version is None or not is_referenced(file, answers.answers_in_force(assignment, version)[0]):
+    if version is None or not any(is_referenced(file, answers.answers_in_force(assignment, submitted)[0])
+                                  for submitted in range(1, version + 1)):
         abort(403, message="You don't have access to this file.")
     return assignment
 
