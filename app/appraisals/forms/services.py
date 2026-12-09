@@ -5,6 +5,7 @@ from flask import current_app
 from flask_smorest import abort
 
 from app.appraisals import access, rules
+from app.appraisals.assignments.models import NOT_SUBMITTED_STATUSES, AppraisalAssignment
 from app.appraisals.events import services as events
 from app.appraisals.forms.models import (DEFAULT_FY_START_MONTH, AppraisalForm, AppraisalFormQuestion,
                                          AppraisalFormSection)
@@ -38,6 +39,20 @@ def new_key(prefix):
 
 def _iso(value):
     return value.isoformat() if value is not None else None
+
+
+def _india_iso(value):
+    return value.astimezone(rules.INDIA).isoformat() if value is not None else None
+
+
+def _progress(form):
+    """How many of a sent form's people have submitted; None before it is sent."""
+    if form.status not in ("sent", "closed"):
+        return None
+    rows = AppraisalAssignment.query.filter(AppraisalAssignment.form_id == form.id)
+    total = rows.count()
+    pending = rows.filter(AppraisalAssignment.status.in_(NOT_SUBMITTED_STATUSES)).count()
+    return {"submitted": total - pending, "total": total}
 
 
 # ---- reading -----------------------------------------------------------------
@@ -94,11 +109,10 @@ def serialize_summary(form, user):
         "source": form.source,
         "period": serialize_period(form),
         "roles": _role_titles(form.chosen_roles),
-        "deadline": _iso(form.deadline),
-        "sentAt": _iso(form.sent_at),
+        "deadline": _india_iso(form.deadline),
+        "sentAt": _india_iso(form.sent_at),
         "closedAt": _iso(form.closed_at),
-        # Filled in once forms can be sent.
-        "progress": None,
+        "progress": _progress(form),
         "createdAt": _iso(form.created_at),
         "updatedAt": _iso(form.updated_at),
         "canEdit": can_build and form.status == "draft",
