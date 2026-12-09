@@ -43,6 +43,7 @@ _COHORT_MODULE_TABLES_FK_ORDER = (
     "appraisal_offshore_shares",
     "appraisal_feedback_points",
     "appraisal_reviews",
+    "appraisal_change_requests",
     "appraisal_files",
     "appraisal_answers",
     "appraisal_assignments",

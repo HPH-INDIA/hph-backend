@@ -12,3 +12,4 @@ from app.appraisals.answers import models as answers_models  # noqa: E402,F401
 from app.appraisals.files import models as files_models  # noqa: E402,F401
 from app.appraisals.reviews import models as reviews_models  # noqa: E402,F401
 from app.appraisals.offshore import models as offshore_models  # noqa: E402,F401
+from app.appraisals.changes import models as changes_models  # noqa: E402,F401

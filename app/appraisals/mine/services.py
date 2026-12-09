@@ -9,8 +9,9 @@ from flask_smorest import abort
 from app.appraisals import access, rules
 from app.appraisals.answers import services as answers
 from app.appraisals.answers.shapes import AnswerError, check_answer
-from app.appraisals.assignments.models import (IN_PROGRESS, LEAD_REVIEWED, NOT_STARTED, RESUBMITTED, SUBMITTED, WITH_LEAD,
-                                               AppraisalAssignment, is_overdue)
+from app.appraisals.assignments.models import (CHANGES_REQUESTED, IN_PROGRESS, LEAD_REVIEWED, NOT_STARTED, RESUBMITTED, SUBMITTED,
+                                               WITH_LEAD, AppraisalAssignment, is_overdue)
+from app.appraisals.changes import services as changes
 from app.appraisals.events import services as events
 from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
@@ -21,8 +22,8 @@ from app.appraisals.reviews import services as reviews
 from app.extensions import db
 from app.users.models import User
 
-# Statuses in which the assignee may save and submit.
-OPEN_STATUSES = (NOT_STARTED, IN_PROGRESS)
+# Statuses in which the assignee may save and submit (after a change request, only the reopened questions).
+OPEN_STATUSES = (NOT_STARTED, IN_PROGRESS, CHANGES_REQUESTED)
 # The employee sees every stage between submitting and finalisation as "Submitted".
 EMPLOYEE_STATUS = {WITH_LEAD: SUBMITTED, LEAD_REVIEWED: SUBMITTED, RESUBMITTED: SUBMITTED}
 
@@ -92,7 +93,11 @@ def _can_edit(assignment, now):
 
 
 def _open_questions(assignment, questions):
-    """The questions the assignee may answer now: all of them while the assignment is open."""
+    """The questions the assignee may answer now: all of them while the assignment is open, and only the reopened
+    ones while changes are requested."""
+    if assignment.status == CHANGES_REQUESTED:
+        reopened = set(changes.reopened_keys(assignment))
+        return [question for question in questions if question.key in reopened]
     return questions if assignment.status in OPEN_STATUSES else []
 
 
@@ -136,6 +141,7 @@ def get_assignment(user, assignment_id):
     from app.appraisals.leads import services as lead_reviews
     return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
             **reviews.for_viewer(user, assignment, is_assignee), **lead_reviews.for_manager(user, assignment, is_assignee),
+            **changes.for_viewer(user, assignment, is_assignee),
             **offshore.for_viewer(user, assignment, is_assignee),
             **results.for_caller(user, assignment, is_assignee)}
 
@@ -200,18 +206,25 @@ def save_answers(user, assignment_id, incoming):
 
 
 def submit(user, assignment_id):
-    """Submit the current version when every visible mandatory question is answered; it is frozen from then on."""
+    """Submit the current version when every visible mandatory question the employee may answer now is answered (on a
+    resubmission, the reopened ones); it is frozen from then on."""
     now = form_services.india_now()
     assignment = _writable(user, assignment_id, now)
     values, _ = answers.answers_in_force(assignment)
-    missing = answers.missing(answers.employee_questions(assignment.form), values)
+    open_keys = open_questions(assignment)
+    missing = {key: messages for key, messages in answers.missing(answers.employee_questions(assignment.form), values).items()
+               if key in open_keys}
     if missing:
         count = len(missing)
         abort(422, message=f"Answer {count} mandatory question{'' if count == 1 else 's'} to submit.", data={"errors": missing})
-    assignment.status = status_after_submit(assignment)
+    resubmitting = assignment.status == CHANGES_REQUESTED
+    assignment.status = changes.status_after_resubmit(assignment) if resubmitting else status_after_submit(assignment)
     assignment.first_submitted_at = assignment.first_submitted_at or now
     assignment.latest_submitted_at = now
-    events.record("answers_submitted", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
-                  details={"version": assignment.answer_version, "status": assignment.status})
+    if resubmitting:
+        changes.resolve(user, assignment, now)
+    else:
+        events.record("answers_submitted", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
+                      details={"version": assignment.answer_version, "status": assignment.status})
     db.session.commit()
     return serialize_assignment(assignment, True, now)

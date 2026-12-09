@@ -31,3 +31,4 @@ from app.appraisals.leads import routes as leads_routes  # noqa: E402,F401
 from app.appraisals.offshore import routes as offshore_routes  # noqa: E402,F401
 from app.appraisals.events import routes as events_routes  # noqa: E402,F401
 from app.appraisals.results import routes as results_routes  # noqa: E402,F401
+from app.appraisals.changes import routes as changes_routes  # noqa: E402,F401
