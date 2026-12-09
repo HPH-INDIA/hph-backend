@@ -13,12 +13,19 @@ def employee_questions(form):
     return [question for section in form.sections for question in section.questions if question.answered_by == "employee"]
 
 
+def _rule_shape(question):
+    return {"key": question.key, "type": question.type, "answeredBy": question.answered_by, "condition": question.condition}
+
+
 def visible_and_required(questions, values):
     """Which of `questions` are visible, and whether each is required, given the answers in `values`
-    (by question key). Every question is visible for now; its mandatory switch decides the rest.
-    Returns [(question, required)] in order."""
-    del values  # conditions will read the answers
-    return [(question, question.mandatory) for question in questions]
+    (by question key). A question with a condition shows only when the question directly before it in its section
+    meets it (``rules.visible_keys``); a hidden question is never required, a shown one is when it is mandatory.
+    Returns [(question, required)] of the visible ones, in order."""
+    sections = list(dict.fromkeys(question.section for question in questions))
+    shown = set(rules.visible_keys([[_rule_shape(question) for question in section.questions] for section in sections],
+                                   values or {}))
+    return [(question, question.mandatory) for question in questions if question.key in shown]
 
 
 def submitted_version(assignment):
