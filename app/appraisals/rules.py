@@ -1,11 +1,14 @@
-"""Pure appraisal rules shared by every area: period dates and labels, deadlines and days left, and when
-a question counts as answered.
+"""Pure appraisal rules shared by every area: period dates and labels, deadlines and days left, when
+a question counts as answered, and ratings and scoring (rating items, suggested score, gaps, finalise checks).
 
 The browser mirrors these in ``src/features/appraisals/rules.ts``; both are tested from the
 same worked cases (``tests/appraisal_rule_cases.json``). Dates are judged in India time.
 """
 import calendar
 import datetime as dt
+import math
+from collections import namedtuple
+from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 INDIA = ZoneInfo("Asia/Kolkata")
@@ -166,3 +169,169 @@ def mandatory_message(question_type, settings):
     if question_type == "long" and settings.get("minLength"):
         return f"{MANDATORY} Write at least {settings['minLength']} characters."
     return MANDATORY
+
+
+# ---- ratings and scoring (spec, section 7) -------------------------------------------
+#
+# These take questions as the form serialises them ({key, type, label, weight, answeredBy, settings}) and say nothing
+# about who the reviewer is, so the lead's review and the manager's use the same rules. A rating item's key is the
+# question key, or "<question key>:<row key>" for a grid row; ratings are {item key: 1..5}, comments {question key: text}.
+
+REVIEW_SCALE = 5
+EXTREME_RATINGS = (1, REVIEW_SCALE)
+NOT_RATED_TYPES = ("file",)
+
+RatingItem = namedtuple("RatingItem", "key question_key row_key weight")
+Suggestion = namedtuple("Suggestion", "value shown rounded exact")
+
+
+def item_key(question_key, row_key=None):
+    return question_key if row_key is None else f"{question_key}:{row_key}"
+
+
+def rating_items(questions):
+    """Every employee-answered question except file uploads, in order; each grid row is its own item carrying its
+    question's weight. The caller passes only the questions the employee can see."""
+    items = []
+    for question in questions:
+        if question.get("answeredBy") != "employee" or question["type"] in NOT_RATED_TYPES:
+            continue
+        weight = question.get("weight", 1)
+        if question["type"] == "grid":
+            items += [RatingItem(item_key(question["key"], row["key"]), question["key"], row["key"], weight)
+                      for row in (question.get("settings") or {}).get("rows") or []]
+        else:
+            items.append(RatingItem(question["key"], question["key"], None, weight))
+    return items
+
+
+def _rating(ratings, key):
+    value = (ratings or {}).get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _half_up(fraction, places=0):
+    """`fraction` rounded half up to `places` decimal places, as a Fraction (exact, so both sides agree)."""
+    scale = 10 ** places
+    return Fraction(math.floor(fraction * scale + Fraction(1, 2)), scale)
+
+
+def _shown(fraction):
+    """One decimal place, halves rounded up; a whole number keeps its ".0"."""
+    return f"{float(_half_up(fraction, 1)):.1f}"
+
+
+def suggested_score(items, ratings):
+    """Σ (weight × rating) ÷ Σ weight over the rated items, or None when no rated item has a weight. `shown` is the
+    value to one decimal place and `rounded` the nearest whole number (the default final rating)."""
+    rated = [(item.weight, _rating(ratings, item.key)) for item in items if _rating(ratings, item.key) is not None]
+    total_weight = sum(weight for weight, _ in rated)
+    if not total_weight:
+        return None
+    exact = Fraction(sum(weight * rating for weight, rating in rated), total_weight)
+    return Suggestion(float(exact), _shown(exact), int(_half_up(exact)), exact)
+
+
+def reason_needed(final, suggested):
+    """A reason is needed when the final rating is 1 or more away from the unrounded suggestion."""
+    if final is None or suggested is None:
+        return False
+    return abs(Fraction(final) - Fraction(suggested)) >= 1
+
+
+def gap(self_rating, scale, rating):
+    """How far `rating` is from a self-rating on a 1..`scale` scale converted to 5 points (self × 5 ÷ scale), as
+    shown ("2", "2.3"), when it is 2 or more away; None otherwise. Compared in whole numbers, so exactly 2 is flagged."""
+    if not isinstance(self_rating, int) or not isinstance(rating, int) or not scale:
+        return None
+    difference = abs(self_rating * REVIEW_SCALE - rating * scale)
+    if difference < 2 * scale:
+        return None
+    away = _half_up(Fraction(difference, scale), 1)
+    return str(int(away)) if away.denominator == 1 else f"{float(away):.1f}"
+
+
+def self_ratings(question, answer):
+    """{item key: self-rating} for a rating question or each grid row; empty for other types."""
+    if not isinstance(answer, dict):
+        return {}
+    if question["type"] == "rating":
+        return {question["key"]: answer.get("value")}
+    if question["type"] == "grid":
+        return {item_key(question["key"], row["key"]): answer.get(row["key"]) for row in (question.get("settings") or {}).get("rows") or []}
+    return {}
+
+
+def _commented(comments, question_key):
+    return _filled((comments or {}).get(question_key))
+
+
+def gap_flags(questions, answers, ratings):
+    """{item key: how far away} for every rating question and grid row whose rating is flagged against the self-rating."""
+    flags = {}
+    for question in questions:
+        scale = (question.get("settings") or {}).get("scale") or REVIEW_SCALE
+        for key, self_rating in self_ratings(question, (answers or {}).get(question["key"])).items():
+            away = gap(self_rating, scale, _rating(ratings, key))
+            if away is not None:
+                flags[key] = away
+    return flags
+
+
+def gap_questions(questions, answers, ratings, comments):
+    """Keys of the questions with a flagged gap and no comment, in order. One comment clears every flag on a question."""
+    flagged = {item.question_key for item in rating_items(questions) if item.key in gap_flags(questions, answers, ratings)}
+    return [question["key"] for question in questions if question["key"] in flagged and not _commented(comments, question["key"])]
+
+
+def extreme_questions(items, ratings, comments):
+    """Keys of the questions with a rating of 1 or 5 on any item and no comment, in order (the manager's rule)."""
+    keys = []
+    for item in items:
+        if _rating(ratings, item.key) in EXTREME_RATINGS and item.question_key not in keys and not _commented(comments, item.question_key):
+            keys.append(item.question_key)
+    return keys
+
+
+def unrated_items(items, ratings):
+    return [item.key for item in items if _rating(ratings, item.key) is None]
+
+
+def _quoted(questions, keys):
+    labels = {question["key"]: question["label"] for question in questions}
+    return ", ".join(f"“{labels[key]}”" for key in keys)
+
+
+def _check(code, message, keys=()):
+    return {"code": code, "keys": list(keys), "message": message}
+
+
+def finalise_checks(questions, answers, review, feedback_count, status):
+    """What still stops the manager finalising (spec, section 7, checks 1-7 and 9), as [{code, keys, message}] in the
+    spec's order; empty when nothing does. `questions` are the visible ones; `review` is {ratings, comments, summary,
+    overallRating, overallReason}."""
+    ratings, comments = review.get("ratings") or {}, review.get("comments") or {}
+    items = rating_items(questions)
+    suggestion = suggested_score(items, ratings)
+    overall = review.get("overallRating")
+    checks = []
+    unrated = unrated_items(items, ratings)
+    if unrated:
+        checks.append(_check("unrated", f"Rate {len(unrated)} more item{'' if len(unrated) == 1 else 's'}.", unrated))
+    if overall is None and suggestion is None:
+        checks.append(_check("overall_rating", "Give an overall rating."))
+    if not _filled(review.get("summary")):
+        checks.append(_check("overall_comment", "Write an overall comment."))
+    if feedback_count < 1:
+        checks.append(_check("feedback", "Add at least one feedback point."))
+    if reason_needed(overall, suggestion.exact if suggestion else None) and not _filled(review.get("overallReason")):
+        checks.append(_check("overall_reason", "Give a reason for the overall rating differing from the suggested score."))
+    gaps = gap_questions(questions, answers, ratings, comments)
+    if gaps:
+        checks.append(_check("gap_comment", f"Add a comment on {_quoted(questions, gaps)}: your rating is 2 or more away from the employee’s self-rating.", gaps))
+    extremes = extreme_questions(items, ratings, comments)
+    if extremes:
+        checks.append(_check("extreme_comment", f"Add a comment on {_quoted(questions, extremes)}: a rating of 1 or 5 needs a comment.", extremes))
+    if status == "with_lead":
+        checks.append(_check("with_lead", "This appraisal is still with the lead. You can finalise once they send their review."))
+    return checks

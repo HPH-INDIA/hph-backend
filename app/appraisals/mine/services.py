@@ -15,6 +15,7 @@ from app.appraisals.events import services as events
 from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.reviews import services as reviews
 from app.extensions import db
 from app.users.models import User
 
@@ -120,7 +121,8 @@ def serialize_assignment(assignment, is_assignee, now):
 
 def get_assignment(user, assignment_id):
     assignment, is_assignee = access.assignment_access(user, assignment_id)
-    return serialize_assignment(assignment, is_assignee, form_services.india_now())
+    return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
+            **reviews.for_viewer(user, assignment, is_assignee)}
 
 
 def _writable(user, assignment_id, now):

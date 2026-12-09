@@ -171,3 +171,25 @@ def require_file_viewer(user, file):
     if version is None or not is_referenced(file, answers.answers_in_force(assignment, version)[0]):
         abort(403, message="You don't have access to this file.")
     return assignment
+
+
+# ---- reviews -------------------------------------------------------------------
+
+def manager_review_visible(assignment, is_assignee):
+    """The manager's ratings, comments, feedback points and overall rating: always for anyone who may open the
+    assignment as a viewer (manager, any grant, Super Admin), and for the employee only once it is finalised."""
+    from app.appraisals.assignments.models import FINALISED_STATUSES
+    return not is_assignee or assignment.status in FINALISED_STATUSES
+
+
+def can_write_manager_review(user, assignment):
+    """Saving the manager's review and finalising: a manager of the assignment's project only."""
+    return reviews_as_manager(user, assignment.project)
+
+
+def require_manager_reviewer(user, assignment_id):
+    """The assignment, when `user` may save its manager review and finalise it; 404 / 403 otherwise."""
+    assignment, _ = assignment_access(user, assignment_id)
+    if not can_write_manager_review(user, assignment):
+        abort(403, message="Only a manager of this project can review and finalise appraisals.")
+    return assignment
