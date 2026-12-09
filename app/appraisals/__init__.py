@@ -1,0 +1,22 @@
+"""Appraisals: per-project appraisal forms, responses, reviews and results.
+
+Layout, split by area so work on one area rarely touches another's files:
+
+- ``access.py``  - the one access layer: every "may this user do this on this
+  project or assignment" decision lives there. Routes and services ask it;
+  they never decide access themselves.
+- ``common.py``  - the response envelope helper and schema shared by every area.
+- ``models.py``  - imports every area's models so the app factory sees them.
+- ``events/``    - the one events recorder that writes every audit event.
+- one subpackage per area (``context`` first; forms, assignments, reviews,
+  offshore and notifications follow), each with ``routes.py`` (thin
+  MethodViews), ``services.py`` (logic) and ``schemas.py``; an area with tables
+  adds its own ``models.py``.
+
+Every route is registered on the single blueprint below, under /api/appraisals.
+"""
+from flask_smorest import Blueprint
+
+bp = Blueprint("appraisals", __name__, url_prefix="/api/appraisals", description="Project appraisals")
+
+from app.appraisals.context import routes as context_routes  # noqa: E402,F401
