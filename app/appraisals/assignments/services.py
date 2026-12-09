@@ -9,6 +9,7 @@ from app.appraisals import access, rules
 from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, NOT_STARTED,
                                               NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES,
                                               AppraisalAssignment, display_status)
+from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
@@ -387,9 +388,12 @@ def list_responses(user, form_id, args):
     assignments = (rows.order_by(User.first_name, User.last_name, User.id)
                    .offset((page - 1) * page_size).limit(page_size).all())
     now = form_services.india_now()
-    return {"items": [serialize_response_row(assignment, user, now) for assignment in assignments],
-            "total": total, "page": page, "pageSize": page_size,
-            "counts": _counts(people), "roles": _form_roles(form)}
+    # Remind and Extend deadline: a manager of the project, while the form is out.
+    manages_deadlines = form.status == "sent" and access.manages_deadlines(user, form.project)
+    items = [{**serialize_response_row(assignment, user, now),
+              "canRemind": manages_deadlines and deadlines.can_remind(assignment, now)} for assignment in assignments]
+    return {"items": items, "total": total, "page": page, "pageSize": page_size,
+            "counts": _counts(people), "roles": _form_roles(form), "canManageDeadlines": manages_deadlines}
 
 
 def waiting_for_manager_count(user):
