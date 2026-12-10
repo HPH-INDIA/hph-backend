@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+You have a new appraisal to complete in the portal. It is due by {{ due }} (India time).
+
+Open your appraisal: {{ link }}
+
+For your privacy, appraisal details are only shown in the portal.

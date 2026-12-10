@@ -11,6 +11,7 @@ class ContextProjectSchema(Schema):
 
 class ContextBadgesSchema(Schema):
     reviews_waiting = fields.Integer(data_key="reviewsWaiting")
+    forms_to_fill = fields.Integer(data_key="formsToFill")
     unread_notices = fields.Integer(data_key="unreadNotices")
 
 

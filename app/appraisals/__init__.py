@@ -36,3 +36,4 @@ from app.appraisals.changes import routes as changes_routes  # noqa: E402,F401
 from app.appraisals.admin_comments import routes as admin_comments_routes  # noqa: E402,F401
 from app.appraisals.closing import routes as closing_routes  # noqa: E402,F401
 from app.appraisals.sheets import routes as sheets_routes  # noqa: E402,F401
+from app.appraisals.notifications import routes as notifications_routes  # noqa: E402,F401

@@ -309,9 +309,9 @@ def test_remind_pending_emails_everyone_who_has_not_submitted(app, world, sent, 
     assert body["data"] == {"reminded": 2, "skipped": 0}
     users = world["users"]
     assert sorted(message.recipients[0] for message in outbox) == sorted([users["coder_a"].email, users["coder_b"].email])
-    logged = EmailLog.query.filter(EmailLog.recipient.in_([users[name].email for name in ("coder_a", "coder_b", "qc")])).all()
+    logged = EmailLog.query.filter(EmailLog.recipient.in_([users[name].email for name in ("coder_a", "coder_b", "qc")]),
+                                   EmailLog.template_name == "appraisal_reminder").all()  # sending the form emailed too
     assert sorted(row.recipient for row in logged) == sorted([users["coder_a"].email, users["coder_b"].email])
-    assert {row.template_name for row in logged} == {"appraisal_reminder"}
     assert len(events(sent["coder_a"], "reminder_sent")) == 1 and events(sent["qc"], "reminder_sent") == []
 
 

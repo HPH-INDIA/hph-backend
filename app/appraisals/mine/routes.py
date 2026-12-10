@@ -8,6 +8,7 @@ from app.appraisals.common import DataEnvelopeSchema, ok
 from app.appraisals.events import services as events
 from app.appraisals.mine import services
 from app.appraisals.mine.schemas import MyListQuerySchema, SaveAnswersSchema
+from app.appraisals.notifications import services as notifications
 from app.auth import require_feature, require_role_types
 
 
@@ -29,6 +30,7 @@ class Assignment(MethodView):
     def get(self, assignment_id):
         view = services.get_assignment(g.user, assignment_id)
         events.record_view(g.user, assignment_id)
+        notifications.mark_read_for_assignment(g.user, assignment_id)
         return ok(view, "Appraisal retrieved.")
 
 

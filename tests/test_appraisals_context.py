@@ -67,7 +67,7 @@ def project_entry(project, level):
     return {"id": project.id, "name": project.name, "level": level}
 
 
-NO_BADGES = {"reviewsWaiting": 0, "unreadNotices": 0}
+NO_BADGES = {"reviewsWaiting": 0, "formsToFill": 0, "unreadNotices": 0}
 
 
 # ---- feature seed ------------------------------------------------------------

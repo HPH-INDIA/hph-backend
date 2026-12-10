@@ -14,3 +14,4 @@ from app.appraisals.reviews import models as reviews_models  # noqa: E402,F401
 from app.appraisals.offshore import models as offshore_models  # noqa: E402,F401
 from app.appraisals.changes import models as changes_models  # noqa: E402,F401
 from app.appraisals.admin_comments import models as admin_comments_models  # noqa: E402,F401
+from app.appraisals.notifications import models as notifications_models  # noqa: E402,F401

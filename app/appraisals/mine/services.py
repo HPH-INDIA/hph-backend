@@ -17,6 +17,7 @@ from app.appraisals.events import services as events
 from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.notifications import services as notifications
 from app.appraisals.offshore import services as offshore
 from app.appraisals.results import services as results
 from app.appraisals.reviews import services as reviews
@@ -232,4 +233,5 @@ def submit(user, assignment_id):
         events.record("answers_submitted", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
                       details={"version": assignment.answer_version, "status": assignment.status})
     db.session.commit()
+    notifications.notify("answers_resubmitted" if resubmitting else "answers_submitted", actor=user, assignment=assignment)
     return serialize_assignment(assignment, True, now)

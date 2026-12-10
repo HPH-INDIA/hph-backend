@@ -13,6 +13,7 @@ from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.notifications import services as notifications
 from app.appraisals.offshore import services as offshore
 from app.extensions import db
 from app.roles.models import Role, RoleType
@@ -193,6 +194,7 @@ def send_form(user, form_id, data):
     closes = deliver(form, recipients, chosen, actor=user, sender_id=user.id, sent_at=now, counted_from=now)
     form.updated_by_id = user.id
     db.session.commit()
+    notifications.notify("form_sent", actor=user, form=form)
     db.session.refresh(form)
     count = len(recipients)
     message = f"Sent to {_count(count)}. Window closes {_day(closes)}."
@@ -299,6 +301,7 @@ def send_scheduled_form(form_id, now):
     deliver(form, recipients, form.chosen_roles or [], actor=None, sender_id=form.sent_by_id, sent_at=now,
             counted_from=scheduled_for, details={"scheduledFor": _india_iso(scheduled_for), "skipped": skipped})
     db.session.commit()
+    notifications.notify("form_sent", form=form)
     return "sent"
 
 
