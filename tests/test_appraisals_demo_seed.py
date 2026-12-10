@@ -10,6 +10,7 @@ from sqlalchemy import func, text
 
 from app.appraisals.events.models import AppraisalEvent
 from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.notifications.models import AppraisalNotification
 from app.extensions import db
 from app.users.models import Project, User
 from tests.conftest import ApiClient
@@ -162,8 +163,9 @@ def test_the_people_who_reached_a_status_did_so_through_the_application(app):
             "appraisal_acknowledged", "admin_comment_added", "offshore_shared", "offshore_link_opened",
             "offshore_code_verified", "offshore_review_submitted", "grant_added", "form_closed"} <= actions
     karthik = User.query.filter_by(email="karthik.coder@example.com").one()
-    karthik_client = signed_in(app, karthik.email)
-    code, body = karthik_client.get("/api/appraisals/notifications")
+    assert AppraisalNotification.query.filter_by(recipient_id=karthik.id).count() >= 1
+    # Karthik's notices are settled (he submitted this quarter's form; last quarter's was closed), the manager's are not.
+    code, body = signed_in(app, MANAGER).get("/api/appraisals/notifications")
     assert code == 200
     assert body["data"]["total"] >= 1
 
