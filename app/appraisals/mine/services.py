@@ -213,7 +213,8 @@ def save_answers(user, assignment_id, incoming):
 
 def submit(user, assignment_id):
     """Submit the current version when every visible mandatory question the employee may answer now is answered (on a
-    resubmission, the reopened ones); it is frozen from then on."""
+    resubmission, the reopened ones); it is frozen from then on. Returns the employee's view and the message naming
+    who was told: the lead when it went to the lead, otherwise the manager."""
     now = form_services.india_now()
     assignment = _writable(user, assignment_id, now)
     values, _ = answers.answers_in_force(assignment)
@@ -234,4 +235,5 @@ def submit(user, assignment_id):
                       details={"version": assignment.answer_version, "status": assignment.status})
     db.session.commit()
     notifications.notify("answers_resubmitted" if resubmitting else "answers_submitted", actor=user, assignment=assignment)
-    return serialize_assignment(assignment, True, now)
+    told = f"Your lead, {_name(assignment.lead)}," if assignment.status == WITH_LEAD and assignment.lead else "Your manager"
+    return serialize_assignment(assignment, True, now), f"Submitted. {told} has been notified."

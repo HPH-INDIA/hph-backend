@@ -51,4 +51,5 @@ class AssignmentSubmit(MethodView):
     @require_role_types(*APPRAISAL_ROLE_TYPES)
     @bp.response(200, DataEnvelopeSchema)
     def post(self, assignment_id):
-        return ok(services.submit(g.user, assignment_id), "Submitted. Your manager has been notified.")
+        data, message = services.submit(g.user, assignment_id)
+        return ok(data, message)

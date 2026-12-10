@@ -10,6 +10,7 @@ from app.appraisals import access, rules
 from app.appraisals.assignments.models import ACKNOWLEDGED, FINALISED_STATUSES
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.notifications import services as notifications
 from app.appraisals.reviews.models import MANAGER, AppraisalReview
 from app.extensions import db
 
@@ -69,4 +70,5 @@ def acknowledge(user, assignment_id, comment):
     events.record("appraisal_acknowledged", user, project=assignment.project_id, form=assignment.form_id,
                   assignment=assignment, details={"comment": comment})
     db.session.commit()
+    notifications.notify("appraisal_acknowledged", actor=user, assignment=assignment)
     return mine.get_assignment(user, assignment.id)

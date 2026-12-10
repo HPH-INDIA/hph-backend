@@ -259,6 +259,55 @@ def test_finalising_gives_the_employee_a_notice_and_an_email_linking_to_their_re
     assert logged_templates(users["coder_a"])[-1] == (users["coder_a"].email, "appraisal_finalised")
 
 
+def test_acknowledging_is_a_notice_for_the_projects_active_managers_with_no_email(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    finalise(walk)
+    with mail.record_messages() as outbox:
+        status, body = walk["employee"].post(url(walk["id"], "/acknowledge"), {"comment": "Thanks."})
+    assert status == 200, body
+    assert body["message"] == "Acknowledged. Your manager has been notified."
+    assert outbox == []
+    for name in ("manager", "manager_2"):
+        notice = notices(users[name])[-1]
+        assert notice.kind == "appraisal_acknowledged"
+        assert notice.link == f"/appraisals/forms/{walk['form']['id']}/responses/{walk['id']}"
+        assert "acknowledged" in notice.text and "Thanks." not in notice.text
+    for name in ("old_manager", "other_manager", "lead", "admin"):
+        assert "appraisal_acknowledged" not in kinds(users[name])
+
+
+def test_an_acknowledgement_notice_is_settled_by_opening_the_appraisal(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    finalise(walk)
+    acknowledge(walk)
+    assert notices(users["manager"], kind="appraisal_acknowledged")[0].read_at is None
+    status, _ = walk["manager"].get(url(walk["id"]))
+    assert status == 200
+    assert notices(users["manager"], kind="appraisal_acknowledged")[0].read_at is not None
+
+
+def test_the_submit_message_names_the_lead_when_it_goes_to_the_lead(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    status, body = walk["employee"].post(url(walk["id"], "/submit"), {})
+    assert status == 200, body
+    lead = users["lead"]
+    assert body["message"] == f"Submitted. Your lead, {lead.first_name} {lead.last_name}, has been notified."
+
+
+def test_the_submit_message_names_the_manager_when_it_goes_to_the_manager(walk):
+    walk["world"]["users"]["coder_a"].reports_to_id = None
+    db.session.commit()
+    send_form(walk)
+    start_answering(walk)
+    status, body = walk["employee"].post(url(walk["id"], "/submit"), {})
+    assert status == 200, body
+    assert body["message"] == "Submitted. Your manager has been notified."
+
+
 def test_nobody_is_told_about_their_own_action(walk):
     """No workflow action today is done by one of its own recipients, so the guard is checked on the call itself."""
     users = walk["world"]["users"]
