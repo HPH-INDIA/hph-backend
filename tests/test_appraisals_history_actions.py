@@ -79,3 +79,15 @@ def test_the_shared_history_actions_list_every_recorded_action_with_its_class():
     shared = {case["input"]["action"]: case["expected"] for case in CASES["historyActions"]}
     assert set(shared) == recorded_actions(), "historyActions in the shared cases must list exactly the recorded actions"
     assert shared == {action: history.ACTION_CLASSES[action] for action in shared}
+
+
+def test_every_action_the_history_shows_lists_the_detail_keys_each_viewer_receives():
+    shown = {action for action, kind in history.ACTION_CLASSES.items() if kind not in (history.AUDIT, history.OUTSIDE)}
+    missing_full = sorted(action for action in shown if history.FULL not in history.DETAIL_KEYS.get(action, {}))
+    missing_lead = sorted(action for action in shown if history.shown_to(history.LEAD, action)
+                          and history.LEAD not in history.DETAIL_KEYS[action])
+    assert not missing_full and not missing_lead, \
+        f"list the detail keys in app/appraisals/events/history.py DETAIL_KEYS: full {missing_full}, lead {missing_lead}"
+    # Admin and offshore entries never reach a lead, so they carry no lead list.
+    assert not [action for action, keys in history.DETAIL_KEYS.items()
+                if history.LEAD in keys and not history.shown_to(history.LEAD, action)]
