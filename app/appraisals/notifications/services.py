@@ -22,8 +22,8 @@ from app.appraisals.assignments.models import OVERDUE_ABLE_STATUSES, WITH_LEAD, 
 from app.appraisals.forms.models import AppraisalForm
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications.models import (ADMIN_COMMENT_ADDED, CHANGES_REQUESTED, FINALISED, FORM_SENT,
-                                                 LEAD_REVIEW_SENT, OFFSHORE_REVIEW_SUBMITTED, RESUBMITTED as RESUBMITTED_KIND,
-                                                 SUBMITTED, AppraisalNotification)
+                                                 LEAD_REVIEW_SENT, OFFSHORE_REVIEW_SUBMITTED, REMINDER,
+                                                 RESUBMITTED as RESUBMITTED_KIND, SUBMITTED, AppraisalNotification)
 from app.extensions import db
 from app.mailing.tasks import send_email_task
 from app.roles.models import Role, RoleType
@@ -32,7 +32,7 @@ from app.users.models import User
 log = logging.getLogger(__name__)
 
 # The only kinds an assignee can ever be sent: none of them reveals what a reviewer has done before finalisation.
-ASSIGNEE_KINDS = (FORM_SENT, CHANGES_REQUESTED, FINALISED)
+ASSIGNEE_KINDS = (FORM_SENT, CHANGES_REQUESTED, FINALISED, REMINDER)
 
 # kind -> (email template, subject) for the kinds emailed at once.
 EMAILS = {
@@ -170,6 +170,18 @@ def notify(kind, *, actor=None, form=None, assignment=None, share=None):
         except Exception:  # nor may an email
             db.session.rollback()
             log.exception("Appraisal email %s to user %s could not be queued", kind, person.id)
+
+
+def add_reminder_notice(assignment, now):
+    """The in-portal side of a scheduled deadline reminder (its email is ``deadlines.services.send_reminder``). Added
+    to the session for the reminder job to commit with the reminder itself."""
+    label = rules.days_left_label(rules.days_left(assignment.deadline, now))
+    notice = AppraisalNotification(
+        recipient_id=assignment.employee_id, kind=REMINDER, link=fill_path(assignment), form_id=assignment.form_id,
+        assignment_id=assignment.id, created_at=now, emailed_at=now,
+        text=f"Reminder: {assignment.form.title} is due {_when(assignment.deadline)}. {label}.")
+    db.session.add(notice)
+    return notice
 
 
 # ---- the list ---------------------------------------------------------------------------------------------------------

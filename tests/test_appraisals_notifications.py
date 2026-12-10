@@ -12,6 +12,7 @@ import pytest
 from app.appraisals.assignments import services as assignment_services
 from app.appraisals.assignments.models import AppraisalAssignment
 from app.appraisals.context.models import ProjectGrant
+from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
 from app.appraisals.notifications import services as notifications
 from app.appraisals.notifications.models import AppraisalNotification
@@ -24,7 +25,7 @@ from tests.test_appraisals_audit import (REVIEWER_EMAIL, acknowledge, create, ex
                                          resend_offshore_link, right_offshore_code, send_form, send_lead_review,
                                          share_offshore, share_with_second_reviewer, skip_lead_review, start_answering,
                                          submit, submit_offshore_review, wrong_offshore_code)
-from tests.test_appraisals_review import ANSWERS, COMPLETE, QUESTIONS, ROWS, SENT, clock, url  # noqa: F401  (clock is a fixture)
+from tests.test_appraisals_review import ANSWERS, COMPLETE, INDIA, QUESTIONS, ROWS, SENT, clock, url  # noqa: F401  (clock is a fixture)
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "app" / "templates" / "mailing"
 ADMIN_COMMENT = "Admin-only remark about the audit sample"
@@ -76,6 +77,32 @@ def submitted_without_lead(walk):
     send_form(walk)
     start_answering(walk)
     submit(walk)
+
+
+def run_job_at(walk, command, moment):
+    """Run a scheduled job through its command as if it were `moment`, then put the clock back."""
+    previous = form_services.india_now
+    form_services.india_now = lambda: moment
+    try:
+        result = walk["app"].test_cli_runner().invoke(args=["appraisals", command])
+        assert result.exit_code == 0, result.output
+    finally:
+        form_services.india_now = previous
+    db.session.expire_all()
+
+
+def list_missed_deadline(walk):
+    """The day after the extended deadline (30 Dec), before the employee has submitted."""
+    run_job_at(walk, "list-missed-deadlines", dt.datetime(2026, 12, 31, 9, 0, tzinfo=INDIA))
+
+
+def morning_digest(walk):
+    run_job_at(walk, "send-digest", dt.datetime(2026, 12, 9, 9, 0, tzinfo=INDIA))
+
+
+def offshore_reminder(walk):
+    """Two days before the 7-day link shared on 8 Dec expires."""
+    run_job_at(walk, "remind-offshore", dt.datetime(2026, 12, 13, 9, 0, tzinfo=INDIA))
 
 
 def add_admin_comment(walk):
@@ -252,7 +279,7 @@ def test_the_assignee_is_only_ever_told_about_their_own_steps(walk):
                  request_changes, resubmit, finalise, acknowledge):
         step(walk)
     assert set(kinds(users["coder_a"])) <= set(notifications.ASSIGNEE_KINDS)
-    assert set(notifications.ASSIGNEE_KINDS) == {"form_sent", "changes_requested", "appraisal_finalised"}
+    assert set(notifications.ASSIGNEE_KINDS) == {"form_sent", "changes_requested", "appraisal_finalised", "reminder_sent"}
     assert kinds(users["coder_a"]) == ["form_sent", "changes_requested", "appraisal_finalised"]
 
 
@@ -285,9 +312,9 @@ def test_every_appraisal_email_links_to_the_portal_and_carries_no_answer_rating_
     """Every appraisal mail template is sent by walking one appraisal end to end with realistic content."""
     users = walk["world"]["users"]
     with mail.record_messages() as outbox:
-        for step in (send_form, extend_deadline, remind, start_answering, submit, skip_lead_review, add_admin_comment,
-                     share_offshore, open_offshore_link, right_offshore_code, submit_offshore_review,
-                     request_changes, resubmit, finalise, acknowledge):
+        for step in (send_form, extend_deadline, remind, list_missed_deadline, start_answering, submit, morning_digest,
+                     skip_lead_review, add_admin_comment, share_offshore, offshore_reminder, open_offshore_link,
+                     right_offshore_code, submit_offshore_review, request_changes, resubmit, finalise, acknowledge):
             step(walk)
     templates = {row.template_name for row in EmailLog.query.filter(EmailLog.recipient.in_(
         [user.email for user in users.values()] + [REVIEWER_EMAIL]))}
