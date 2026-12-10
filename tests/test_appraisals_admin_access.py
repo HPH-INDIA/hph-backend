@@ -178,6 +178,11 @@ MATRIX = {
     "download a file": Row(lambda s, c: c.get(f"/api/appraisals/files/{s['file']}"), VIEWERS, 200),
     "add an admin comment": Row(lambda s, c: c.post(url(s["submitted"], "/admin-comments"), {"text": "Checked with QA."}),
                                 COMMENTERS, 201),
+    "project sheet": Row(lambda s, c: c.get(f"/api/appraisals/forms/{s['form']['id']}/sheet"), VIEWERS, 200),
+    "log a PDF export": Row(lambda s, c: c.post("/api/appraisals/exports", {"sheet": "employee", "assignmentId": s["submitted"]}),
+                            VIEWERS, 201),
+    "log an Excel export": Row(lambda s, c: c.post("/api/appraisals/exports", {"sheet": "project", "formId": s["form"]["id"]}),
+                               VIEWERS, 201),
     # The assignee's own calls: nobody else, at any level.
     "save answers": Row(lambda s, c: c.patch(url(s["pending"], "/answers"), {"answers": {"q_best": "Mine"}}), NOBODY, 200),
     "submit": Row(lambda s, c: c.post(url(s["pending"], "/submit"), {}), NOBODY, 200),

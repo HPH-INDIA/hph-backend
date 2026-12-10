@@ -149,6 +149,15 @@ def finalise(walk):
     ok(walk["manager"].post(url(walk["id"], "/finalise"), {}))
 
 
+def print_sheet(walk):
+    ok(walk["manager"].post("/api/appraisals/exports", {"sheet": "employee", "assignmentId": walk["id"]}))
+
+
+def export_project_sheet(walk):
+    ok(walk["manager"].get(f"/api/appraisals/forms/{walk['form']['id']}/sheet"))  # reading the rows is not audited
+    ok(walk["manager"].post("/api/appraisals/exports", {"sheet": "project", "formId": walk["form"]["id"]}))
+
+
 def acknowledge(walk):
     ok(walk["employee"].post(url(walk["id"], "/acknowledge"), {"comment": "Thanks for the feedback."}))
 
@@ -175,6 +184,8 @@ WALKS = {
         Step("request changes", request_changes, "changes_requested", "manager"),
         Step("resubmit", resubmit, "answers_resubmitted", "coder_a"),
         Step("finalise", finalise, "appraisal_finalised", "manager"),
+        Step("save the sheet as a PDF", print_sheet, "employee_sheet_exported", "manager"),
+        Step("export the project sheet", export_project_sheet, "project_sheet_exported", "manager"),
         Step("acknowledge", acknowledge, "appraisal_acknowledged", "coder_a"),
     ],
     # The lead reviews and sends their review on to the manager.

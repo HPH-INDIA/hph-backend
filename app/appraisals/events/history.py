@@ -5,7 +5,7 @@ Every action is classified once, in ``ACTION_CLASSES``:
 - ``general``  - shown to everyone who sees the history (managers, admins with a grant, Super Admins, the lead);
 - ``admin``    - about admin commentary; left out of a lead's history;
 - ``offshore`` - about offshore reviews; left out of a lead's history;
-- ``audit``    - recorded for the audit trail only and never shown (views and file reads);
+- ``audit``    - recorded for the audit trail only and never shown (views, file reads and exports);
 - ``outside``  - recorded on a form, template or project rather than on one appraisal, so never in an appraisal's history.
 
 An action missing from the table is shown to full viewers and left out of a lead's history, so a new action
@@ -51,6 +51,8 @@ ACTION_CLASSES = {
     "file_uploaded": AUDIT,
     "file_removed": AUDIT,
     "file_downloaded": AUDIT,
+    "employee_sheet_exported": AUDIT,
+    "project_sheet_exported": AUDIT,
     "form_created": OUTSIDE,
     "form_copied": OUTSIDE,
     "draft_deleted": OUTSIDE,

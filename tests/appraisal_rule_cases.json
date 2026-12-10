@@ -193,6 +193,8 @@
     {"name": "file_uploaded is audit", "input": {"action": "file_uploaded"}, "expected": "audit"},
     {"name": "file_removed is audit", "input": {"action": "file_removed"}, "expected": "audit"},
     {"name": "file_downloaded is audit", "input": {"action": "file_downloaded"}, "expected": "audit"},
+    {"name": "employee_sheet_exported is audit", "input": {"action": "employee_sheet_exported"}, "expected": "audit"},
+    {"name": "project_sheet_exported is audit", "input": {"action": "project_sheet_exported"}, "expected": "audit"},
     {"name": "form_created is outside", "input": {"action": "form_created"}, "expected": "outside"},
     {"name": "form_copied is outside", "input": {"action": "form_copied"}, "expected": "outside"},
     {"name": "draft_deleted is outside", "input": {"action": "draft_deleted"}, "expected": "outside"},
