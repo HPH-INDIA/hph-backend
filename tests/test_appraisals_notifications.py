@@ -340,16 +340,17 @@ def test_every_appraisal_email_links_to_the_portal_and_carries_no_answer_rating_
 def test_the_list_shows_my_unread_notices_newest_first(walk, clock):
     submitted_without_lead(walk)
     clock.now = SENT + dt.timedelta(hours=1)
-    request_changes(walk)
-    status, body = walk["employee"].get("/api/appraisals/notifications")
+    add_admin_comment(walk)
+    status, body = walk["manager"].get("/api/appraisals/notifications")
     assert status == 200, body
     data = body["data"]
     assert data["total"] == 2 and data["page"] == 1
-    assert [item["kind"] for item in data["items"]] == ["changes_requested", "form_sent"]
+    assert [item["kind"] for item in data["items"]] == ["admin_comment_added", "answers_submitted"]
     item = data["items"][0]
     assert set(item) == {"id", "kind", "text", "link", "formId", "assignmentId", "createdAt"}
-    assert item["link"] == f"/appraisals/my/{walk['id']}" and item["createdAt"].endswith("+05:30")
-    assert walk["manager"].get("/api/appraisals/notifications")[1]["data"]["total"] == 1  # the submission
+    assert item["link"] == f"/appraisals/forms/{walk['form']['id']}/responses/{walk['id']}"
+    assert item["createdAt"].endswith("+05:30")
+    assert walk["employee"].get("/api/appraisals/notifications")[1]["data"]["total"] == 0  # submitting settled it
 
 
 def test_marking_one_notice_read_takes_it_off_the_list(walk):
@@ -381,12 +382,16 @@ def test_mark_all_read_clears_only_my_notices(walk):
 
 def test_opening_the_screen_a_notice_links_to_marks_it_read(walk):
     users = walk["world"]["users"]
-    submitted_without_lead(walk)
+    walk["world"]["users"]["coder_a"].reports_to_id = None
+    db.session.commit()
+    send_form(walk)
     assert notices(users["coder_a"])[0].read_at is None
     status, _ = walk["employee"].get(url(walk["id"]))
     assert status == 200
     db.session.expire_all()
     assert notices(users["coder_a"])[0].read_at is not None
+    start_answering(walk)
+    submit(walk)
     assert notices(users["manager"])[0].read_at is None
     open_response(walk)
     db.session.expire_all()
@@ -400,6 +405,89 @@ def test_a_refused_open_marks_nothing_read(walk):
     other = login(walk["app"], walk["world"], "other_manager")
     assert other.get(url(walk["id"]))[0] == 403
     assert notices(users["manager"])[0].read_at is None
+
+
+# ---- settling: a notice that asks for an action leaves the list when that action happens, by any route -----------
+
+def unread_kinds(user):
+    db.session.expire_all()
+    return [notice.kind for notice in notices(user) if notice.read_at is None]
+
+
+def test_submitting_settles_the_assignees_ready_to_fill_in_and_reminder_notices(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    notifications.add_reminder_notice(db.session.get(AppraisalAssignment, walk["id"]), SENT)
+    db.session.commit()
+    assert badges(walk["employee"])["unreadNotices"] == 2
+    start_answering(walk)
+    submit(walk)  # straight from the fill page; the notices were never opened
+    assert unread_kinds(users["coder_a"]) == []
+    assert badges(walk["employee"])["unreadNotices"] == 0
+    assert kinds(users["coder_a"]) == ["form_sent", "reminder_sent"]  # settled, not deleted
+
+
+def test_resubmitting_settles_the_asked_you_to_update_notice(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    request_changes(walk)
+    assert unread_kinds(users["coder_a"]) == ["changes_requested"]
+    resubmit(walk)
+    assert unread_kinds(users["coder_a"]) == []
+
+
+def test_the_lead_sending_their_review_settles_the_submission_notice_waiting_for_them(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    submit(walk)
+    assert unread_kinds(users["lead"]) == ["answers_submitted"]
+    send_lead_review(walk)
+    assert unread_kinds(users["lead"]) == []
+    for name in ("manager", "manager_2"):
+        assert unread_kinds(users[name]) == ["lead_review_sent"]
+
+
+def test_skipping_the_lead_settles_the_submission_notice_the_lead_can_no_longer_act_on(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    submit(walk)
+    skip_lead_review(walk)
+    assert unread_kinds(users["lead"]) == []
+
+
+def test_a_change_request_settles_every_reviewers_submission_notice(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    request_changes(walk)  # by `manager`; manager_2 need not act either
+    for name in ("manager", "manager_2"):
+        assert unread_kinds(users[name]) == []
+
+
+def test_finalising_settles_what_waited_for_a_reviewer_and_leaves_what_only_informs(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    submit(walk)
+    send_lead_review(walk)
+    add_admin_comment(walk)
+    assert unread_kinds(users["manager_2"]) == ["lead_review_sent", "admin_comment_added"]
+    finalise(walk)
+    for name in ("manager", "manager_2"):
+        assert unread_kinds(users[name]) == ["admin_comment_added"]  # informational: settled by opening only
+    assert badges(login(walk["app"], walk["world"], "manager_2"))["unreadNotices"] == 1
+    assert unread_kinds(users["coder_a"]) == ["appraisal_finalised"]  # likewise, until the result is opened
+
+
+def test_settling_touches_only_that_appraisals_notices(walk):
+    users = walk["world"]["users"]
+    send(walk["manager"], walk["form"], [users["coder_a"], users["qc"]])
+    walk["id"] = AppraisalAssignment.query.filter_by(form_id=walk["form"]["id"], employee_id=users["coder_a"].id).one().id
+    start_answering(walk)
+    submit(walk)
+    assert unread_kinds(users["coder_a"]) == []
+    assert unread_kinds(users["qc"]) == ["form_sent"]
 
 
 # ---- the badge -----------------------------------------------------------------------------------------------------

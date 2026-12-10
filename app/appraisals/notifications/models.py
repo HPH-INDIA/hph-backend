@@ -13,6 +13,19 @@ OFFSHORE_REVIEW_SUBMITTED = "offshore_review_submitted"
 REMINDER = "reminder_sent"
 NOTICE_KINDS = (FORM_SENT, CHANGES_REQUESTED, FINALISED, SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT, ADMIN_COMMENT_ADDED,
                 OFFSHORE_REVIEW_SUBMITTED, REMINDER)
+LEAD_REVIEW_SKIPPED = "lead_review_skipped"  # settles notices only; nobody is told
+
+# The notices that ask their recipient to act, keyed by the action that does it: when that action happens on an
+# appraisal, by whatever route, the listed kinds on that appraisal are settled for every recipient. Kinds not listed as
+# settled anywhere (finalised, admin comment, offshore review) only inform, and leave the list when opened.
+SETTLED_BY = {
+    SUBMITTED: (FORM_SENT, REMINDER),
+    RESUBMITTED: (CHANGES_REQUESTED, REMINDER),
+    LEAD_REVIEW_SENT: (SUBMITTED,),
+    LEAD_REVIEW_SKIPPED: (SUBMITTED,),
+    CHANGES_REQUESTED: (SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT),
+    FINALISED: (SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT),
+}
 
 
 class AppraisalNotification(db.Model):

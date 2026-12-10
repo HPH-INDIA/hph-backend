@@ -8,6 +8,10 @@ queued separately, and any failure is logged and swallowed.
 Emails carry a greeting, a link to the portal and at most a due date or a person's name. Never an answer, a rating, a
 comment, feedback, or a question; not even the form's title.
 
+A notice that asks its recipient to act is settled by ``notify`` when the action it asks for happens (``SETTLED_BY``),
+whoever does it and from whichever screen. Settling sets ``read_at``, the one marker the list and the unread count
+read; notices are never deleted.
+
 A submission notice is not emailed at once: its ``emailed_at`` stays empty until the daily digest tells its recipient
 about it, so the digest's query is "submission notices per recipient with no ``emailed_at``".
 """
@@ -23,7 +27,8 @@ from app.appraisals.forms.models import AppraisalForm
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications.models import (ADMIN_COMMENT_ADDED, CHANGES_REQUESTED, FINALISED, FORM_SENT,
                                                  LEAD_REVIEW_SENT, OFFSHORE_REVIEW_SUBMITTED, REMINDER,
-                                                 RESUBMITTED as RESUBMITTED_KIND, SUBMITTED, AppraisalNotification)
+                                                 NOTICE_KINDS, RESUBMITTED as RESUBMITTED_KIND, SETTLED_BY, SUBMITTED,
+                                                 AppraisalNotification)
 from app.extensions import db
 from app.mailing.tasks import send_email_task
 from app.roles.models import Role, RoleType
@@ -144,17 +149,29 @@ def _email(kind, notice, person, assignment, share):
     )
 
 
+def _settle(kind, assignment, now):
+    settled = SETTLED_BY.get(kind)
+    if settled:
+        AppraisalNotification.query.filter(
+            AppraisalNotification.assignment_id == assignment.id, AppraisalNotification.kind.in_(settled),
+            AppraisalNotification.read_at.is_(None)).update({"read_at": now}, synchronize_session=False)
+
+
 def notify(kind, *, actor=None, form=None, assignment=None, share=None):
-    """Tell whoever acts next about `kind` (an audit action name) on `assignment`, or on every assignment of `form`
-    for a send. `actor` is the user who acted (never told), or None for the system or an offshore reviewer; `share`
-    is the offshore share for a submitted offshore review. Call it after the action has committed."""
+    """Settle the notices `kind` (an audit action name) answers on `assignment`, then tell whoever acts next about it,
+    on `assignment` or on every assignment of `form` for a send. `actor` is the user who acted (never told), or None
+    for the system or an offshore reviewer; `share` is the offshore share for a submitted offshore review. Call it
+    after the action has committed."""
     try:
         now = form_services.india_now()
         if share is not None:
             assignment = share.assignment
         assignments = ([assignment] if assignment is not None else
                        AppraisalAssignment.query.filter_by(form_id=form.id).order_by(AppraisalAssignment.id).all())
-        written = [(notice, person, item) for item in assignments for notice, person in _write(kind, item, actor, share, now)]
+        for item in assignments:
+            _settle(kind, item, now)
+        written = ([] if kind not in NOTICE_KINDS else
+                   [(notice, person, item) for item in assignments for notice, person in _write(kind, item, actor, share, now)])
         db.session.commit()
     except Exception:  # a notice must never undo or block the action
         db.session.rollback()
