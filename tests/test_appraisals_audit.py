@@ -149,6 +149,15 @@ def finalise(walk):
     ok(walk["manager"].post(url(walk["id"], "/finalise"), {}))
 
 
+def print_sheet(walk):
+    ok(walk["manager"].post("/api/appraisals/exports", {"sheet": "employee", "assignmentId": walk["id"]}))
+
+
+def export_project_sheet(walk):
+    ok(walk["manager"].get(f"/api/appraisals/forms/{walk['form']['id']}/sheet"))  # reading the rows is not audited
+    ok(walk["manager"].post("/api/appraisals/exports", {"sheet": "project", "formId": walk["form"]["id"]}))
+
+
 def close_form(walk):
     ok(walk["manager"].post(f"/api/appraisals/forms/{walk['form']['id']}/close", {}))
 
@@ -180,6 +189,8 @@ WALKS = {
         Step("request changes", request_changes, "changes_requested", "manager"),
         Step("resubmit", resubmit, "answers_resubmitted", "coder_a"),
         Step("finalise", finalise, "appraisal_finalised", "manager"),
+        Step("save the sheet as a PDF", print_sheet, "employee_sheet_exported", "manager"),
+        Step("export the project sheet", export_project_sheet, "project_sheet_exported", "manager"),
         Step("close the form", close_form, "form_closed", "manager"),
         Step("acknowledge after the form is closed", acknowledge, "appraisal_acknowledged", "coder_a"),
     ],

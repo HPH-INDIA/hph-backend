@@ -304,6 +304,25 @@ def require_admin_commenter(user, assignment_id):
     return assignment, level
 
 
+# ---- sheets and exports --------------------------------------------------------
+
+# Who opens an employee's appraisal sheet, exports the project sheet and logs either export: a manager of the project,
+# an admin with any grant and a Super Admin. Never a lead (whose level satisfies only "lead") and never the employee.
+SHEET_LEVEL = LEVEL_READ
+
+
+def can_export_sheets(user, project):
+    return level_satisfies(project_level(user, project), SHEET_LEVEL)
+
+
+def require_sheet_exporter(user, assignment_id):
+    """The assignment, when `user` may print its appraisal sheet; 404 for an unknown one and 403 otherwise."""
+    assignment, is_assignee = assignment_access(user, assignment_id)
+    if is_assignee or not can_export_sheets(user, assignment.project):
+        abort(403, message="Only a manager or an admin of this project can export appraisal sheets.")
+    return assignment
+
+
 # ---- closing a form ------------------------------------------------------------
 
 # Closing a sent form: a manager of the project only, whatever an admin's grant.
