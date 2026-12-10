@@ -148,14 +148,34 @@ def test_counts_cover_every_status(app, world):
     client = login(app, world, "manager")
     data = responses(client, every_status_form(client, world))
     assert data["counts"] == {"sent": 10, "notSubmitted": 2, "waitingForReview": 4, "changesRequested": 1,
-                              "finalised": 2, "withLead": 1, "leadReviewed": 1}
+                              "finalised": 2, "withLead": 1, "sentToManager": 4}
+
+
+# The tiles a lead sees on "My team's reviews"; every person sent the form is in exactly one.
+LEAD_TILES = ("notSubmitted", "withLead", "sentToManager", "changesRequested", "finalised")
+
+
+def test_a_leads_tiles_count_every_person_of_their_team_once(app, world):
+    client = login(app, world, "manager")
+    form = every_status_form(client, world)
+    lead = world["users"]["lead"]
+    for assignment in AppraisalAssignment.query.filter_by(form_id=form["id"]):
+        assignment.lead_id = lead.id
+    db.session.commit()
+    data = responses(login(app, world, "lead"), form)
+    assert data["asLead"] is True
+    counts = data["counts"]
+    assert counts["sent"] == 10
+    assert sum(counts[tile] for tile in LEAD_TILES) == counts["sent"]
+    # Past the lead and not finalised or back with the employee: submitted, lead reviewed and resubmitted.
+    assert counts["sentToManager"] == 4
 
 
 def test_a_form_nobody_has_answered_counts_everyone_as_not_submitted(app, world):
     client = login(app, world, "manager")
     data = responses(client, sent_form(client, world, ["not_started", "in_progress", "qc"]))
     assert data["counts"] == {"sent": 3, "notSubmitted": 3, "waitingForReview": 0, "changesRequested": 0,
-                              "finalised": 0, "withLead": 0, "leadReviewed": 0}
+                              "finalised": 0, "withLead": 0, "sentToManager": 0}
 
 
 # ---- filter tabs -------------------------------------------------------------
@@ -198,7 +218,7 @@ def test_the_role_filter_narrows_rows_and_counts(app, world):
     data = responses(client, form, f"?roleId={world['roles']['qc'].id}")
     assert names(data, world) == ["qc"]
     assert data["counts"] == {"sent": 1, "notSubmitted": 0, "waitingForReview": 1, "changesRequested": 0,
-                              "finalised": 0, "withLead": 0, "leadReviewed": 0}
+                              "finalised": 0, "withLead": 0, "sentToManager": 1}
 
 
 def test_the_role_filter_offers_each_role_on_the_form(app, world):
@@ -238,7 +258,7 @@ def test_tab_role_and_search_combine_and_counts_follow_role_and_search(app, worl
     data = responses(client, form, f"?filter=finalised&roleId={world['roles']['coder'].id}&search=ack")
     assert names(data, world) == ["acknowledged"]
     assert data["counts"] == {"sent": 1, "notSubmitted": 0, "waitingForReview": 0, "changesRequested": 0,
-                              "finalised": 1, "withLead": 0, "leadReviewed": 0}
+                              "finalised": 1, "withLead": 0, "sentToManager": 0}
 
 
 def test_a_filter_with_nobody_in_it_is_empty(app, world):

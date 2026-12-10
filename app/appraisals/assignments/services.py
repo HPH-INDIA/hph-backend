@@ -6,7 +6,7 @@ widen with it. The clock is ``forms.services.india_now`` so tests can move it.
 from flask_smorest import abort
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, LEAD_REVIEWED, NOT_STARTED,
+from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, NOT_STARTED,
                                               NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD,
                                               AppraisalAssignment, display_status, employee_change)
 from app.appraisals.deadlines import services as deadlines
@@ -316,11 +316,12 @@ TAB_STATUSES = {
     "pending": NOT_SUBMITTED_STATUSES,
     "changes": (CHANGES_REQUESTED,),
     "finalised": FINALISED_STATUSES,
-    "sent_to_manager": (LEAD_REVIEWED,),
+    # Past the lead (sent on, skipped or resubmitted) and not finalised or back with the employee.
+    "sent_to_manager": WAITING_FOR_MANAGER_STATUSES,
 }
 # Each stat tile counts the rows of one tab, so a tile always matches its tab. Add a tile here.
 TILES = (("sent", "all"), ("notSubmitted", "pending"), ("waitingForReview", "review"),
-         ("changesRequested", "changes"), ("finalised", "finalised"), ("withLead", "lead"), ("leadReviewed", "sent_to_manager"))
+         ("changesRequested", "changes"), ("finalised", "finalised"), ("withLead", "lead"), ("sentToManager", "sent_to_manager"))
 
 
 def _escape_like(text):
