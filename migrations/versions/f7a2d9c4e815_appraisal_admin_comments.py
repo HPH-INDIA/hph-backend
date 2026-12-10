@@ -1,0 +1,57 @@
+"""Appraisals: admin comments (an admin's own remarks on a response, with their grant level at the time).
+
+New table: appraisal_admin_comments. Follows the backend-only access model: RLS on, nothing granted to
+PUBLIC / anon / authenticated, full access for hph_app when that role exists.
+
+Revision ID: f7a2d9c4e815
+Revises: c3f81a6d27e4
+"""
+import sqlalchemy as sa
+from alembic import op
+
+revision = "f7a2d9c4e815"
+down_revision = "c3f81a6d27e4"
+branch_labels = None
+depends_on = None
+
+_TABLE = "appraisal_admin_comments"
+
+
+def _lock_down(table):
+    sequence = f"{table}_id_seq"
+    op.execute(f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY")
+    op.execute(f"REVOKE ALL ON TABLE public.{table} FROM PUBLIC")
+    op.execute(f"""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN REVOKE ALL ON TABLE public.{table} FROM anon; END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN REVOKE ALL ON TABLE public.{table} FROM authenticated; END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hph_app') THEN
+            GRANT SELECT, INSERT, UPDATE, DELETE ON public.{table} TO hph_app;
+            CREATE POLICY {table}_backend ON public.{table} TO hph_app USING (true) WITH CHECK (true);
+        END IF;
+    END $$""")
+    op.execute(f"REVOKE ALL ON SEQUENCE public.{sequence} FROM PUBLIC")
+    op.execute(f"""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN REVOKE ALL ON SEQUENCE public.{sequence} FROM anon; END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN REVOKE ALL ON SEQUENCE public.{sequence} FROM authenticated; END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hph_app') THEN GRANT USAGE, SELECT ON SEQUENCE public.{sequence} TO hph_app; END IF;
+    END $$""")
+
+
+def upgrade():
+    op.create_table(
+        _TABLE,
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("assignment_id", sa.Integer(), sa.ForeignKey("appraisal_assignments.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("author_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("author_level", sa.String(16), nullable=False),
+        sa.Column("text", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.CheckConstraint("author_level IN ('write', 'create')", name="ck_appraisal_admin_comments_author_level"),
+    )
+    op.create_index("ix_appraisal_admin_comments_assignment", _TABLE, ["assignment_id", "id"])
+    _lock_down(_TABLE)
+
+
+def downgrade():
+    op.drop_table(_TABLE)

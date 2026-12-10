@@ -187,6 +187,7 @@
     {"name": "offshore_link_locked is offshore", "input": {"action": "offshore_link_locked"}, "expected": "offshore"},
     {"name": "offshore_code_verified is offshore", "input": {"action": "offshore_code_verified"}, "expected": "offshore"},
     {"name": "offshore_review_submitted is offshore", "input": {"action": "offshore_review_submitted"}, "expected": "offshore"},
+    {"name": "admin_comment_added is admin", "input": {"action": "admin_comment_added"}, "expected": "admin"},
     {"name": "response_viewed is audit", "input": {"action": "response_viewed"}, "expected": "audit"},
     {"name": "file_uploaded is audit", "input": {"action": "file_uploaded"}, "expected": "audit"},
     {"name": "file_removed is audit", "input": {"action": "file_removed"}, "expected": "audit"},

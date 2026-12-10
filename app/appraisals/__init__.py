@@ -33,3 +33,4 @@ from app.appraisals.offshore import public_routes as offshore_public_routes  # n
 from app.appraisals.events import routes as events_routes  # noqa: E402,F401
 from app.appraisals.results import routes as results_routes  # noqa: E402,F401
 from app.appraisals.changes import routes as changes_routes  # noqa: E402,F401
+from app.appraisals.admin_comments import routes as admin_comments_routes  # noqa: E402,F401

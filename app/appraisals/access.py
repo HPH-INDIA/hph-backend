@@ -88,11 +88,10 @@ def can_manage_grants(user):
 
 # ---- forms -------------------------------------------------------------------
 
-# Who sees a project's forms (any level from Read up, not a lead) and who may create, edit and
-# delete them (a manager of the project). Admins with Create build forms once FORM_BUILD_LEVEL
-# is lowered to LEVEL_CREATE.
+# Who sees a project's forms (any level from Read up, not a lead) and who may create, edit, delete,
+# assign, send and schedule them and keep its templates (a manager of the project, or an admin with Create).
 FORM_VIEW_LEVEL = LEVEL_READ
-FORM_BUILD_LEVEL = LEVEL_MANAGER
+FORM_BUILD_LEVEL = LEVEL_CREATE
 
 
 def can_build_forms(user, project):
@@ -101,9 +100,9 @@ def can_build_forms(user, project):
 
 # ---- responses ---------------------------------------------------------------
 
-# Who sees a sent form's responses list: a manager of the project for now. Lower it (and widen
-# the list for a lead's team) when admins with a grant and leads get the list.
-RESPONSES_VIEW_LEVEL = LEVEL_MANAGER
+# Who sees a sent form's responses list: a manager of the project, any admin grant, a Super Admin.
+# (A lead's team list is a separate widening.)
+RESPONSES_VIEW_LEVEL = LEVEL_READ
 
 
 def reviews_as_manager(user, project):
@@ -111,7 +110,8 @@ def reviews_as_manager(user, project):
     return project_level(user, project) == LEVEL_MANAGER
 
 
-# Who extends deadlines and sends reminders on a sent form: a manager of the project.
+# Who extends deadlines and sends reminders on a sent form: a manager of the project only, whatever an
+# admin's grant (the spec gives admins neither).
 DEADLINES_LEVEL = LEVEL_MANAGER
 
 
@@ -276,3 +276,29 @@ def history_viewer(user, assignment_id):
         if leads_assignment(user, assignment):
             return assignment, "lead"
     abort(403, message="You don't have access to this appraisal's history.")
+
+
+# ---- admin comments --------------------------------------------------------------
+
+# Who may add an admin comment: an admin with Write or Create on the project. Not a manager, not a Super Admin
+# (whose level everywhere is Read), never a lead.
+ADMIN_COMMENT_LEVELS = (LEVEL_WRITE, LEVEL_CREATE)
+
+
+def admin_comments_visible(user, assignment, is_assignee):
+    """The one decision on who sees admin comments: a manager of the project, any admin with a grant on it and a
+    Super Admin. Never the employee, never a lead (a lead's level satisfies only "lead")."""
+    return not is_assignee and level_satisfies(project_level(user, assignment.project), LEVEL_READ)
+
+
+def can_add_admin_comment(user, project):
+    return project_level(user, project) in ADMIN_COMMENT_LEVELS
+
+
+def require_admin_commenter(user, assignment_id):
+    """(assignment, level) when `user` may add an admin comment to it; 404 / 403 otherwise."""
+    assignment, is_assignee = assignment_access(user, assignment_id)
+    level = project_level(user, assignment.project)
+    if is_assignee or level not in ADMIN_COMMENT_LEVELS:
+        abort(403, message="Only an admin with Write or Create on this project can add a comment.")
+    return assignment, level

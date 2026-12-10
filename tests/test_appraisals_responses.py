@@ -334,8 +334,8 @@ def test_a_second_manager_of_the_project_sees_the_list(app, world):
     assert responses(login(app, world, "second_manager"), form)["total"] == 10
 
 
-@pytest.mark.parametrize("name", ["other_manager", "admin", "super_admin", "submitted"])
-def test_anyone_but_a_manager_of_the_project_is_refused(app, world, name):
+@pytest.mark.parametrize("name", ["other_manager", "submitted"])
+def test_anyone_without_access_to_the_project_is_refused(app, world, name):
     form = sent_form(login(app, world, "manager"), world, ["submitted"])
     status, body = login(app, world, name).get(f"/api/appraisals/forms/{form['id']}/assignments")
     assert status == 403, body
