@@ -23,11 +23,13 @@ def for_viewer(user, assignment, is_assignee):
     comments = (AppraisalAdminComment.query.filter_by(assignment_id=assignment.id)
                 .order_by(AppraisalAdminComment.created_at, AppraisalAdminComment.id).all())
     return {"adminComments": {"items": [serialize(comment) for comment in comments],
-                              "canComment": access.can_add_admin_comment(user, assignment.project)}}
+                              "canComment": access.can_add_admin_comment(user, assignment.project)
+                              and not access.form_closed(assignment)}}
 
 
 def add(user, assignment_id, data):
     assignment, level = access.require_admin_commenter(user, assignment_id)
+    access.refuse_if_closed(assignment)
     comment = AppraisalAdminComment(assignment_id=assignment.id, author_id=user.id, author_level=level,
                                     text=data["text"].strip(), created_at=form_services.india_now())
     db.session.add(comment)

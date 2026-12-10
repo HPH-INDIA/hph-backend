@@ -127,6 +127,7 @@ def _locked_for_lead(user, assignment_id):
     if not access.reads_as_lead(user, assignment):
         abort(403, message=NOT_THE_LEAD)
     db.session.refresh(assignment, with_for_update=True)
+    access.refuse_if_closed(assignment)
     if assignment.status != WITH_LEAD:
         abort(409, message=ALREADY_SENT if assignment.status == LEAD_REVIEWED else NOT_WITH_LEAD)
     return assignment
@@ -201,7 +202,8 @@ def for_manager(user, assignment, is_assignee):
     ratings, comments and summary once sent. The employee sees none of it."""
     if is_assignee:
         return {}
-    data = {"canSkipLead": waiting_on_lead(assignment) and access.can_write_manager_review(user, assignment)}
+    data = {"canSkipLead": waiting_on_lead(assignment) and access.can_write_manager_review(user, assignment)
+                           and not access.form_closed(assignment)}
     if assignment.lead_id is not None:
         data["lead"] = _lead_step(assignment)
     return data
@@ -220,6 +222,7 @@ def skip(user, assignment_id, reason):
     now = form_services.india_now()
     assignment = access.require_manager_reviewer(user, assignment_id)
     db.session.refresh(assignment, with_for_update=True)
+    access.refuse_if_closed(assignment)
     if not waiting_on_lead(assignment):
         abort(409, message=NOT_SKIPPABLE)
     reason = (reason or "").strip()
