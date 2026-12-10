@@ -8,7 +8,7 @@ from flask_smorest import abort
 from app.appraisals import access, rules
 from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, LEAD_REVIEWED, NOT_STARTED,
                                               NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD,
-                                              AppraisalAssignment, display_status)
+                                              AppraisalAssignment, display_status, employee_change)
 from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
@@ -381,6 +381,7 @@ def serialize_response_row(assignment, user, now):
         "canReview": (assignment.status in WAITING_FOR_MANAGER_STATUSES
                       and access.reviews_as_manager(user, assignment.project) and not access.form_closed(assignment)),
         "closed": access.form_closed(assignment),
+        "employeeChange": employee_change(assignment, rules.india_date(now)),
     }
 
 

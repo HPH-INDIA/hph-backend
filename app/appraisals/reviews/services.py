@@ -10,7 +10,7 @@ from flask_smorest import abort
 from app.appraisals import access, rules
 from app.appraisals.answers import services as answers
 from app.appraisals.answers.shapes import AnswerError, check_answer
-from app.appraisals.assignments.models import FINALISED, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD
+from app.appraisals.assignments.models import FINALISED, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD, employee_change
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications import services as notifications
@@ -174,6 +174,7 @@ def for_viewer(user, assignment, is_assignee):
     employee = assignment.employee
     return _with_manager_block({
         "employee": {"id": employee.id, "name": _name(employee), "empId": employee.emp_id, "role": assignment.role_title},
+        "employeeChange": employee_change(assignment, rules.india_date(form_services.india_now())),
         "canReview": (access.can_write_manager_review(user, assignment) and assignment.status in DRAFT_STATUSES
                       and not access.form_closed(assignment)),
         "review": _serialize_manager_review(assignment, review, feedback, values, for_employee=False),

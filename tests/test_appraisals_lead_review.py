@@ -143,6 +143,8 @@ LEAD_VIEW_KEYS = {
     "closed",
     # the lead's own review
     "employee", "leadReview", "canLeadReview", "leadSendChecks", "sendsTo",
+    # whether the team member has since been deactivated, moved or left: people data a lead already has
+    "employeeChange",
 }
 LEAD_REVIEW_KEYS = {"ratings", "comments", "summary", "savedAt", "sentAt"}
 

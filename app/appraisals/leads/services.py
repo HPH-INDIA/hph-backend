@@ -8,7 +8,8 @@ comments, offshore reviews or history about admins and offshore reviewers. Acces
 from flask_smorest import abort
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import (LEAD_REVIEWED, NOT_SUBMITTED_STATUSES, SUBMITTED, WITH_LEAD, AppraisalAssignment)
+from app.appraisals.assignments.models import (LEAD_REVIEWED, NOT_SUBMITTED_STATUSES, SUBMITTED, WITH_LEAD, AppraisalAssignment,
+                                               employee_change)
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
@@ -98,6 +99,7 @@ def for_lead(assignment):
     employee = assignment.employee
     return {
         "employee": {"id": employee.id, "name": _name(employee), "empId": employee.emp_id, "role": assignment.role_title},
+        "employeeChange": employee_change(assignment, rules.india_date(form_services.india_now())),
         "leadReview": {**_review_fields(review), "savedAt": _india_iso(review.saved_at) if review else None,
                        "sentAt": _india_iso(review.sent_at) if review else None},
         "canLeadReview": waiting_on_lead(assignment),

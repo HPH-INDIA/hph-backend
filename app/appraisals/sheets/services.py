@@ -11,7 +11,7 @@ query each for the finalisers, the manager reviews and the offshore counts).
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment, display_status
+from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment, display_status, employee_change
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.leads import services as lead_reviews
@@ -80,6 +80,7 @@ def _row(assignment, review, finaliser, offshore_in, now):
         "overallRating": review.overall_rating if finalised and review else None,
         "finalisedBy": _name(finaliser) if finalised else None,
         "offshoreIn": offshore_in,
+        "employeeChange": employee_change(assignment, rules.india_date(now)),
     }
 
 
