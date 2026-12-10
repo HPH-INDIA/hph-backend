@@ -20,7 +20,7 @@ from app.extensions import db, mail
 from app.mailing import tasks as mailing_tasks
 from app.mailing.models import EmailLog
 from tests.test_appraisals_assign_send import login, send, world  # noqa: F401  (world is a fixture)
-from tests.test_appraisals_audit import (REVIEWER_EMAIL, acknowledge, create, extend_deadline, finalise, open_offshore_link,
+from tests.test_appraisals_audit import (REVIEWER_EMAIL, acknowledge, close_form, create, extend_deadline, finalise, open_offshore_link,
                                          open_response, remind, request_changes, resubmit, revoke_offshore_link,
                                          resend_offshore_link, right_offshore_code, send_form, send_lead_review,
                                          share_offshore, share_with_second_reviewer, skip_lead_review, start_answering,
@@ -306,6 +306,23 @@ def test_the_submit_message_names_the_manager_when_it_goes_to_the_manager(walk):
     status, body = walk["employee"].post(url(walk["id"], "/submit"), {})
     assert status == 200, body
     assert body["message"] == "Submitted. Your manager has been notified."
+
+
+def test_closing_the_form_settles_the_notice_asking_the_employee_to_fill_it_in(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    assert [notice.kind for notice in notices(users["coder_a"], read_at=None)] == ["form_sent"]
+    close_form(walk)
+    assert notices(users["coder_a"], read_at=None) == []
+
+
+def test_closing_the_form_settles_reviewers_action_notices_and_leaves_informational_ones(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    add_admin_comment(walk)
+    assert {notice.kind for notice in notices(users["manager_2"], read_at=None)} == {"answers_submitted", "admin_comment_added"}
+    close_form(walk)
+    assert [notice.kind for notice in notices(users["manager_2"], read_at=None)] == ["admin_comment_added"]
 
 
 def test_nobody_is_told_about_their_own_action(walk):
