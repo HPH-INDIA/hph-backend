@@ -385,7 +385,7 @@ def test_the_managers_responses_show_each_persons_lead_and_a_with_lead_count(app
     lead_name = f"Asn {team['users']['lead'].last_name}"
     # coder_b has not submitted yet; their lead is who they report to now. qc goes to the manager directly.
     assert leads == {"coder_a": lead_name, "coder_b": lead_name, "qc": None}
-    assert body["data"]["counts"]["withLead"] == 1 and body["data"]["counts"]["leadReviewed"] == 0
+    assert body["data"]["counts"]["withLead"] == 1 and body["data"]["counts"]["sentToManager"] == 1
     assert body["data"]["counts"]["waitingForReview"] == 1
     status, body = responses(with_lead["manager"], with_lead["form"]["id"], filter="lead")
     assert [row["id"] for row in body["data"]["items"]] == [with_lead["coder_a"]]
@@ -407,7 +407,7 @@ def test_the_leads_list_is_only_their_team_with_what_waits_for_them(app, team, w
     save_lead(with_lead["lead"], with_lead["coder_a"], LEAD_COMPLETE)
     send_lead(with_lead["lead"], with_lead["coder_a"])
     data = responses(with_lead["lead"], with_lead["form"]["id"])[1]["data"]
-    assert data["counts"]["withLead"] == 0 and data["counts"]["leadReviewed"] == 1
+    assert data["counts"]["withLead"] == 0 and data["counts"]["sentToManager"] == 1
     # After sending, the lead can still open what they sent but no longer review it.
     row = next(row for row in data["items"] if row["id"] == with_lead["coder_a"])
     assert (row["canReview"], row["canOpen"]) == (False, True)

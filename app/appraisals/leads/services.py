@@ -237,6 +237,7 @@ def skip(user, assignment_id, reason):
     events.record("lead_review_skipped", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
                   details={"leadId": assignment.lead_id, "reason": reason})
     db.session.commit()
+    notifications.notify("lead_review_skipped", actor=user, assignment=assignment)
     return mine.get_assignment(user, assignment.id)
 
 
