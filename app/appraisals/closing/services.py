@@ -1,5 +1,6 @@
 """Closing a form: a manager ends a sent form's cycle. The form becomes Closed; every assignment that is not
-finalised keeps its stored status and is locked, because every write check asks ``access.refuse_if_closed``.
+finalised keeps its stored status and is locked, because every write check asks ``access.refuse_if_closed``, and every
+offshore link not yet submitted is revoked in the same commit.
 Access is decided in ``access.py``. The clock is ``forms.services.india_now`` so tests can move it.
 """
 from flask_smorest import abort
@@ -8,6 +9,7 @@ from app.appraisals import access
 from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.offshore import services as offshore
 from app.extensions import db
 
 ALREADY_CLOSED = "This form is already closed."
@@ -34,6 +36,8 @@ def close_form(user, form_id):
     form.closed_by_id = user.id
     events.record("form_closed", user, project=form.project_id, form=form,
                   details={"finalised": finalised, "locked": total - finalised, "total": total})
+    for assignment in rows.filter(AppraisalAssignment.status.notin_(FINALISED_STATUSES)).order_by(AppraisalAssignment.id):
+        offshore.revoke_unsubmitted(assignment, offshore.REVOKED_ON_CLOSE)  # the system revokes, in the same commit
     db.session.commit()
     message = f"Form closed. {finalised} of {_plural(total, 'appraisal')} finalised; the other {total - finalised} " \
               f"{'is' if total - finalised == 1 else 'are'} locked."

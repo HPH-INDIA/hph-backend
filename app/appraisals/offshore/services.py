@@ -83,7 +83,8 @@ def _day(moment):
 
 def shareable(assignment):
     """An assignment can be shared once the employee has submitted it and until the manager finalises it."""
-    return assignment.status not in NOT_SUBMITTED_STATUSES and assignment.status not in FINALISED_STATUSES
+    return (assignment.status not in NOT_SUBMITTED_STATUSES and assignment.status not in FINALISED_STATUSES
+            and not access.form_closed(assignment))
 
 
 def _shares(assignment_id):
@@ -205,6 +206,7 @@ def create_share(user, assignment_id, data):
     """Share a submitted, not-yet-finalised appraisal with one reviewer: a new share with its own token, the link
     emailed to them, and an ``offshore_shared`` event. Returns ({share, link}, message)."""
     assignment = _locked_assignment(access.require_offshore_sharer(user, assignment_id))
+    access.refuse_if_closed(assignment)
     if assignment.status in NOT_SUBMITTED_STATUSES:
         abort(409, message=NOT_YET_SUBMITTED)
     if assignment.status in FINALISED_STATUSES:
@@ -232,7 +234,7 @@ def _managed_share(user, share_id):
     share = db.session.get(AppraisalOffshoreShare, share_id)
     if share is None:
         abort(404, message="Share not found.")
-    access.require_offshore_sharer(user, share.assignment_id)
+    access.refuse_if_closed(access.require_offshore_sharer(user, share.assignment_id))
     db.session.refresh(share, with_for_update=True)
     status = share_status(share, form_services.india_now())
     if status not in LIVE_STATUSES:
