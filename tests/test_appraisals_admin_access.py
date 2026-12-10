@@ -182,8 +182,8 @@ MATRIX = {
     "delete a draft": Row(lambda s, c: c.delete(f"/api/appraisals/forms/{_ready_form(s)['id']}"), BUILDERS, 200),
     "list templates": Row(lambda s, c: c.get(f"/api/appraisals/projects/{_project(s)}/templates"), BUILDERS | {"super_admin"}, 200),
     "save as template": Row(lambda s, c: c.post(f"/api/appraisals/forms/{_ready_form(s)['id']}/template", {"name": "Mine"}), BUILDERS, 201),
-    # A Super Admin may delete any template.
-    "delete a template": Row(lambda s, c: c.delete(f"/api/appraisals/templates/{_template(s)}"), BUILDERS | {"super_admin"}, 200),
+    # A Super Admin shares templates but deletes none.
+    "delete a template": Row(lambda s, c: c.delete(f"/api/appraisals/templates/{_template(s)}"), BUILDERS, 200),
     "recipients": Row(lambda s, c: c.get(f"/api/appraisals/forms/{_ready_form(s)['id']}/recipients"), BUILDERS, 200),
     "send": Row(lambda s, c: c.post(f"/api/appraisals/forms/{_ready_form(s)['id']}/send", {"roleIds": [], "userIds": _late(s)}),
                 BUILDERS, 200),

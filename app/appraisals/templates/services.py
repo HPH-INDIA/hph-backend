@@ -10,7 +10,7 @@ from app.appraisals.forms import services as forms
 from app.appraisals.templates.models import AppraisalTemplate
 from app.extensions import db
 
-SHARED_ONLY = "Only a Super Admin can change a shared template."
+SHARED_NOT_DELETED = "A shared template can't be deleted."
 
 
 def _iso(value):
@@ -35,8 +35,8 @@ def offered_to(project, template_id):
 
 
 def _may_delete(user, template):
-    if access.can_share_templates(user):
-        return True
+    """A manager or an admin with Create, for their own project's unshared template. A Super Admin shares and reads
+    templates but deletes none."""
     if template.shared or template.project is None:
         return False
     return access.can_build_forms(user, template.project)
@@ -107,7 +107,7 @@ def set_shared(user, template_id, shared):
 def delete_template(user, template_id):
     template = _template(template_id)
     if not _may_delete(user, template):
-        abort(403, message=SHARED_ONLY if template.shared else "You can't delete this template.")
+        abort(403, message=SHARED_NOT_DELETED if template.shared else "You can't delete this template.")
     events.record("template_deleted", user, project=template.project_id,
                   details={"templateId": template.id, "name": template.name})
     db.session.delete(template)
