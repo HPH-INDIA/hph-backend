@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ reviewer_name }},
+
+{{ sender_name }} asked you to review an appraisal, and your link expires on {{ expires }}. If you have not finished yet, open the link in the email {{ sender_name }} sent you.
+
+If you cannot find that email, ask {{ sender_name }} to send you a new link.
+
+You will not get another reminder for this review.

@@ -10,8 +10,9 @@ RESUBMITTED = "answers_resubmitted"
 LEAD_REVIEW_SENT = "lead_review_sent"
 ADMIN_COMMENT_ADDED = "admin_comment_added"
 OFFSHORE_REVIEW_SUBMITTED = "offshore_review_submitted"
+REMINDER = "reminder_sent"
 NOTICE_KINDS = (FORM_SENT, CHANGES_REQUESTED, FINALISED, SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT, ADMIN_COMMENT_ADDED,
-                OFFSHORE_REVIEW_SUBMITTED)
+                OFFSHORE_REVIEW_SUBMITTED, REMINDER)
 
 
 class AppraisalNotification(db.Model):
@@ -22,7 +23,7 @@ class AppraisalNotification(db.Model):
     __table_args__ = (
         db.CheckConstraint("kind IN ('form_sent', 'changes_requested', 'appraisal_finalised', 'answers_submitted', "
                            "'answers_resubmitted', 'lead_review_sent', 'admin_comment_added', "
-                           "'offshore_review_submitted')", name="ck_appraisal_notifications_kind"),
+                           "'offshore_review_submitted', 'reminder_sent')", name="ck_appraisal_notifications_kind"),
         db.Index("ix_appraisal_notifications_recipient", "recipient_id", "read_at", "created_at"),
         db.Index("ix_appraisal_notifications_digest", "kind", "emailed_at"),
     )

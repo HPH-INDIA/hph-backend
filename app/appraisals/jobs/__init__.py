@@ -1,4 +1,5 @@
-"""Appraisals: scheduled work (scheduled sends now; reminders and digests later).
+"""Appraisals: scheduled work (scheduled sends, deadline reminders, missed-deadline lists, the 09:00 digest and the
+offshore link reminder). How to run them in production: ``docs/appraisal-scheduled-jobs.md``.
 
 Nothing in the repo starts a Celery worker or beat in production, so every job is written once and
 exposed two ways, and production picks one (a beat, or a system timer calling the command):
