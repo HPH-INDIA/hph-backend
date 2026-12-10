@@ -178,6 +178,7 @@
     {"name": "lead_review_skipped is general", "input": {"action": "lead_review_skipped"}, "expected": "general"},
     {"name": "appraisal_finalised is general", "input": {"action": "appraisal_finalised"}, "expected": "general"},
     {"name": "appraisal_acknowledged is general", "input": {"action": "appraisal_acknowledged"}, "expected": "general"},
+    {"name": "form_closed is general", "input": {"action": "form_closed"}, "expected": "general"},
     {"name": "offshore_shared is offshore", "input": {"action": "offshore_shared"}, "expected": "offshore"},
     {"name": "offshore_link_resent is offshore", "input": {"action": "offshore_link_resent"}, "expected": "offshore"},
     {"name": "offshore_revoked is offshore", "input": {"action": "offshore_revoked"}, "expected": "offshore"},

@@ -302,3 +302,26 @@ def require_admin_commenter(user, assignment_id):
     if is_assignee or level not in ADMIN_COMMENT_LEVELS:
         abort(403, message="Only an admin with Write or Create on this project can add a comment.")
     return assignment, level
+
+
+# ---- closing a form ------------------------------------------------------------
+
+# Closing a sent form: a manager of the project only, whatever an admin's grant.
+FORM_CLOSE_LEVEL = LEVEL_MANAGER
+FORM_CLOSED = "This form is closed, so this appraisal can no longer be changed."
+
+
+def can_close_forms(user, project):
+    return level_satisfies(project_level(user, project), FORM_CLOSE_LEVEL)
+
+
+def form_closed(assignment):
+    """True once the assignment's form is closed: every write on it (answers, files, reviews, change requests,
+    admin comments, shares) is refused. Acknowledging a finalised result is the one thing that still works."""
+    return assignment.form.status == "closed"
+
+
+def refuse_if_closed(assignment):
+    """409 when the assignment's form is closed. Call it from every write check on an assignment."""
+    if form_closed(assignment):
+        abort(409, message=FORM_CLOSED)

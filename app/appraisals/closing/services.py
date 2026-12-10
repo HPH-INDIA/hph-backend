@@ -1,0 +1,40 @@
+"""Closing a form: a manager ends a sent form's cycle. The form becomes Closed; every assignment that is not
+finalised keeps its stored status and is locked, because every write check asks ``access.refuse_if_closed``.
+Access is decided in ``access.py``. The clock is ``forms.services.india_now`` so tests can move it.
+"""
+from flask_smorest import abort
+
+from app.appraisals import access
+from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment
+from app.appraisals.events import services as events
+from app.appraisals.forms import services as form_services
+from app.extensions import db
+
+ALREADY_CLOSED = "This form is already closed."
+NOT_SENT = "Only a sent form can be closed."
+
+
+def _plural(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def close_form(user, form_id):
+    """Close a sent form. Returns (the form's summary, the message)."""
+    form = form_services.form_for(user, form_id, access.FORM_CLOSE_LEVEL)
+    db.session.refresh(form, with_for_update=True)
+    if form.status == "closed":
+        abort(409, message=ALREADY_CLOSED)
+    if form.status != "sent":
+        abort(409, message=NOT_SENT)
+    rows = AppraisalAssignment.query.filter(AppraisalAssignment.form_id == form.id)
+    total = rows.count()
+    finalised = rows.filter(AppraisalAssignment.status.in_(FINALISED_STATUSES)).count()
+    form.status = "closed"
+    form.closed_at = form_services.india_now()
+    form.closed_by_id = user.id
+    events.record("form_closed", user, project=form.project_id, form=form,
+                  details={"finalised": finalised, "locked": total - finalised, "total": total})
+    db.session.commit()
+    message = f"Form closed. {finalised} of {_plural(total, 'appraisal')} finalised; the other {total - finalised} " \
+              f"{'is' if total - finalised == 1 else 'are'} locked."
+    return form_services.serialize_summary(form, user), message

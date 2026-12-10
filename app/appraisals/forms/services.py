@@ -6,7 +6,7 @@ from flask_smorest import abort
 from sqlalchemy import func
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import NOT_SUBMITTED_STATUSES, AppraisalAssignment
+from app.appraisals.assignments.models import FINALISED_STATUSES, NOT_SUBMITTED_STATUSES, AppraisalAssignment
 from app.appraisals.events import services as events
 from app.appraisals.forms.models import (DEFAULT_FY_START_MONTH, AppraisalForm, AppraisalFormQuestion,
                                          AppraisalFormSection)
@@ -47,13 +47,14 @@ def _india_iso(value):
 
 
 def _progress(form):
-    """How many of a sent form's people have submitted; None before it is sent."""
+    """How many of a sent form's people have submitted and been finalised; None before it is sent."""
     if form.status not in ("sent", "closed"):
         return None
     rows = AppraisalAssignment.query.filter(AppraisalAssignment.form_id == form.id)
     total = rows.count()
     pending = rows.filter(AppraisalAssignment.status.in_(NOT_SUBMITTED_STATUSES)).count()
-    return {"submitted": total - pending, "total": total}
+    finalised = rows.filter(AppraisalAssignment.status.in_(FINALISED_STATUSES)).count()
+    return {"submitted": total - pending, "finalised": finalised, "total": total}
 
 
 # ---- reading -----------------------------------------------------------------
@@ -113,7 +114,7 @@ def serialize_summary(form, user):
         "deadline": _india_iso(form.deadline),
         "sentAt": _india_iso(form.sent_at),
         "scheduledSendAt": _india_iso(form.scheduled_send_at),
-        "closedAt": _iso(form.closed_at),
+        "closedAt": _india_iso(form.closed_at),
         "progress": _progress(form),
         "createdAt": _iso(form.created_at),
         "updatedAt": _iso(form.updated_at),
@@ -121,6 +122,7 @@ def serialize_summary(form, user):
         "canDelete": can_build and form.status == "draft",
         # A draft or a scheduled form can still be sent (or scheduled) from the Assign step.
         "canSend": can_build and form.status in ("draft", "scheduled"),
+        "canClose": form.status == "sent" and access.can_close_forms(user, form.project),
     }
 
 

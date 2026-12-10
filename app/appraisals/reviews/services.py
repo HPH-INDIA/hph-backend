@@ -173,7 +173,8 @@ def for_viewer(user, assignment, is_assignee):
     employee = assignment.employee
     return _with_manager_block({
         "employee": {"id": employee.id, "name": _name(employee), "empId": employee.emp_id, "role": assignment.role_title},
-        "canReview": access.can_write_manager_review(user, assignment) and assignment.status in DRAFT_STATUSES,
+        "canReview": (access.can_write_manager_review(user, assignment) and assignment.status in DRAFT_STATUSES
+                      and not access.form_closed(assignment)),
         "review": _serialize_manager_review(assignment, review, feedback, values, for_employee=False),
         "finaliseChecks": finalise_checks(assignment, review, len(feedback), values, manager_values),
     }, assignment, manager_values)
@@ -184,6 +185,7 @@ def for_viewer(user, assignment, is_assignee):
 def _locked_for_manager(user, assignment_id):
     assignment = access.require_manager_reviewer(user, assignment_id)
     db.session.refresh(assignment, with_for_update=True)
+    access.refuse_if_closed(assignment)
     return assignment
 
 
