@@ -1,10 +1,11 @@
 """``flask appraisals <job>``: the appraisal jobs as commands, for a system timer when no beat runs."""
 import click
+from flask import current_app
 from flask.cli import AppGroup
 
 from app.appraisals.jobs import digest, missed_deadlines, offshore_reminders, reminders, scheduled_send
 
-appraisals_cli = AppGroup("appraisals", help="Appraisal jobs.")
+appraisals_cli = AppGroup("appraisals", help="Appraisal jobs, and the demo seed.")
 
 
 @appraisals_cli.command("send-scheduled")
@@ -39,3 +40,33 @@ def remind_offshore_command():
     """Remind offshore reviewers whose link expires in 2 days (India calendar days). Once a day is enough; running
     it more often never reminds a reviewer twice."""
     click.echo(offshore_reminders.describe(offshore_reminders.send_offshore_reminders()))
+
+
+@appraisals_cli.command("seed-demo")
+@click.option("--confirm-disposable-database", "confirmed", is_flag=True,
+              help="Say that the database this points at is disposable. Required.")
+@click.option("--password", envvar="APPRAISAL_DEMO_PASSWORD", default="", show_default=False,
+              help="Password for every demo account (or APPRAISAL_DEMO_PASSWORD). Never printed.")
+def seed_demo_command(confirmed, password):
+    """Fill a disposable local database with fictional demo people and appraisals at every status. Refuses on a
+    configuration that looks like production or a database with appraisal forms it did not create; running it again
+    changes nothing."""
+    from app.appraisals.demo import seed
+    try:
+        state = seed.refusal(current_app, confirmed, password)
+    except seed.Refused as refused:
+        raise click.ClickException(str(refused))
+    if state == "seeded":
+        click.echo("The demo data is already here; nothing was changed (passwords included).")
+        pending_link = None
+    else:
+        try:
+            pending_link = seed.run(password)
+        except seed.StepFailed as failed:
+            raise click.ClickException(f"Seeding stopped: {failed}")
+        click.echo(f"Seeded {seed.PROJECT}. No emails were sent while seeding.")
+    click.echo("Demo sign-in emails (all share the password you gave):")
+    for line in seed.sign_in_lines():
+        click.echo(f"  {line}")
+    if pending_link:
+        click.echo(f"Offshore link waiting for Sam Carter (shown once): {pending_link}")
