@@ -36,6 +36,7 @@ from app.appraisals.answers import services as answers
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.answers.shapes import AnswerError, check_answer
+from app.appraisals.notifications import services as notifications
 from app.appraisals.offshore.models import (EXPIRED, LIVE_STATUSES, RECOMMENDATIONS, REVOKED, SUBMITTED,
                                             AppraisalOffshoreAnswer, AppraisalOffshoreShare, share_status)
 from app.appraisals.offshore.services import token_hash
@@ -394,4 +395,5 @@ def submit_review(body):
                        for question, value in accepted)
     _record("offshore_review_submitted", share, rating=fields["rating"])
     db.session.commit()
+    notifications.notify("offshore_review_submitted", share=share)
     return None, "Thank you. Your review was sent."

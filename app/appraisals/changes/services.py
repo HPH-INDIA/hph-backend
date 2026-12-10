@@ -17,6 +17,7 @@ from app.appraisals.assignments.models import CHANGES_REQUESTED, RESUBMITTED, WA
 from app.appraisals.changes.models import AppraisalChangeRequest
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.notifications import services as notifications
 from app.appraisals.reviews import services as reviews
 from app.extensions import db
 
@@ -153,6 +154,7 @@ def request_changes(user, assignment_id, data):
                   details={"round": round_, "questions": len(keys), "questionKeys": keys, "dueAt": _india_iso(due_at),
                            "version": assignment.answer_version})
     db.session.commit()
+    notifications.notify("changes_requested", actor=user, assignment=assignment)
     return mine.get_assignment(user, assignment.id), _name(assignment.employee), len(keys)
 
 

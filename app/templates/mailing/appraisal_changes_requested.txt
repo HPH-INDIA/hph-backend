@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+Your manager has asked you to update some of your appraisal answers. Please make the changes by {{ due }} (India time).
+
+Update your appraisal: {{ link }}
+
+For your privacy, appraisal details are only shown in the portal.

@@ -38,6 +38,7 @@ from app.users.models import Project, User
 _COHORT_MODULE_TABLES_FK_ORDER = (
     # Appraisals.
     "appraisal_events",
+    "appraisal_notifications",
     "appraisal_project_grants",
     "appraisal_offshore_answers",
     "appraisal_offshore_shares",

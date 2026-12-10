@@ -4,6 +4,7 @@ from app.appraisals import access, rules
 from app.appraisals.admin_comments.models import AppraisalAdminComment
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.notifications import services as notifications
 from app.extensions import db
 
 
@@ -35,4 +36,5 @@ def add(user, assignment_id, data):
     events.record("admin_comment_added", user, project=assignment.project_id, form=assignment.form_id,
                   assignment=assignment, details={"commentId": comment.id, "level": level})
     db.session.commit()
+    notifications.notify("admin_comment_added", actor=user, assignment=assignment)
     return serialize(comment)

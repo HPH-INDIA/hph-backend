@@ -1,0 +1,408 @@
+"""Appraisals: notifications. Each workflow action tells whoever has to act next: an in-portal notice in the Appraisals
+section, and for the steps that matter most an email through the mail task. Notices are listed unread, newest first,
+and marked read one at a time, all at once, or by opening the screen they link to.
+
+The appraisal is walked through the API with the audit walk's steps, so the notices come from the real actions.
+"""
+import datetime as dt
+from pathlib import Path
+
+import pytest
+
+from app.appraisals.assignments import services as assignment_services
+from app.appraisals.assignments.models import AppraisalAssignment
+from app.appraisals.context.models import ProjectGrant
+from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.notifications import services as notifications
+from app.appraisals.notifications.models import AppraisalNotification
+from app.extensions import db, mail
+from app.mailing import tasks as mailing_tasks
+from app.mailing.models import EmailLog
+from tests.test_appraisals_assign_send import login, send, world  # noqa: F401  (world is a fixture)
+from tests.test_appraisals_audit import (REVIEWER_EMAIL, acknowledge, create, extend_deadline, finalise, open_offshore_link,
+                                         open_response, remind, request_changes, resubmit, revoke_offshore_link,
+                                         resend_offshore_link, right_offshore_code, send_form, send_lead_review,
+                                         share_offshore, share_with_second_reviewer, skip_lead_review, start_answering,
+                                         submit, submit_offshore_review, wrong_offshore_code)
+from tests.test_appraisals_review import ANSWERS, COMPLETE, QUESTIONS, ROWS, SENT, clock, url  # noqa: F401  (clock is a fixture)
+
+TEMPLATES = Path(__file__).resolve().parent.parent / "app" / "templates" / "mailing"
+ADMIN_COMMENT = "Admin-only remark about the audit sample"
+
+
+def notices(user, **filters):
+    return (AppraisalNotification.query.filter_by(recipient_id=user.id, **filters)
+            .order_by(AppraisalNotification.id).all())
+
+
+def kinds(user):
+    return [notice.kind for notice in notices(user)]
+
+
+def logged_templates(*users):
+    rows = EmailLog.query.filter(EmailLog.recipient.in_([user.email for user in users])).order_by(EmailLog.id).all()
+    return [(row.recipient, row.template_name) for row in rows]
+
+
+@pytest.fixture
+def walk(app, world):  # noqa: F811
+    """A form with lead review on, ready to send to coder_a, who reports to the lead. A second active manager, an
+    inactive manager and an admin with a Write grant are on the project."""
+    users = world["users"]
+    users["coder_a"].reports_to_id = users["lead"].id
+    for name, active in (("manager_2", True), ("old_manager", False)):
+        users[name] = _extra_manager(world, name, active)
+    db.session.add(ProjectGrant(project_id=world["project"].id, admin_id=users["admin"].id, level="write"))
+    db.session.commit()
+    state = {"app": app, "world": world, "manager": login(app, world, "manager"), "employee": login(app, world, "coder_a")}
+    create(state)
+    return state
+
+
+def _extra_manager(world, name, active):
+    from app.users.models import User
+    model = world["users"]["manager"]
+    user = User(email=model.email.replace("-manager@", f"-{name}@"), first_name="Asn", last_name=f"{name}{model.id}",
+                emp_id=f"{model.emp_id}-{name}", role_id=model.role_id, project_id=model.project_id,
+                password_hash=model.password_hash, first_login=False, is_active=active)
+    db.session.add(user)
+    db.session.flush()
+    return user
+
+
+def submitted_without_lead(walk):
+    walk["world"]["users"]["coder_a"].reports_to_id = None
+    db.session.commit()
+    send_form(walk)
+    start_answering(walk)
+    submit(walk)
+
+
+def add_admin_comment(walk):
+    client = login(walk["app"], walk["world"], "admin")
+    status, body = client.post(url(walk["id"], "/admin-comments"), {"text": ADMIN_COMMENT})
+    assert status == 201, body
+
+
+# ---- who receives what -----------------------------------------------------------------------------------------------
+
+def test_sending_a_form_gives_each_assignee_a_notice_and_an_email_linking_to_their_fill_page(walk):
+    users = walk["world"]["users"]
+    with mail.record_messages() as outbox:
+        status, body = send(walk["manager"], walk["form"], [users["coder_a"], users["qc"]])
+    assert status == 200, body
+    rows = {row.employee_id: row.id for row in AppraisalAssignment.query.filter_by(form_id=walk["form"]["id"])}
+    for name in ("coder_a", "qc"):
+        [notice] = notices(users[name])
+        assert notice.kind == "form_sent"
+        assert notice.link == f"/appraisals/my/{rows[users[name].id]}"
+        assert notice.assignment_id == rows[users[name].id] and notice.form_id == walk["form"]["id"]
+        assert notice.read_at is None and notice.emailed_at is not None
+        assert "Coder quarterly review" in notice.text
+    assert sorted(message.recipients[0] for message in outbox) == sorted([users["coder_a"].email, users["qc"].email])
+    assert logged_templates(users["coder_a"]) == [(users["coder_a"].email, "appraisal_form_sent")]
+    assert notices(users["manager"]) == [] and notices(users["manager_2"]) == []
+
+
+def test_a_scheduled_send_notifies_each_assignee_too(walk, clock):
+    users = walk["world"]["users"]
+    status, body = walk["manager"].post(f"/api/appraisals/forms/{walk['form']['id']}/schedule", {
+        "roleIds": [], "userIds": [users["coder_a"].id], "sendAt": "2026-12-09T09:00:00"})
+    assert status == 200, body
+    clock.now = SENT + dt.timedelta(days=1)
+    with mail.record_messages() as outbox:
+        assert assignment_services.send_scheduled_form(walk["form"]["id"], clock.now) == "sent"
+    assert kinds(users["coder_a"]) == ["form_sent"]
+    assert [message.recipients for message in outbox] == [[users["coder_a"].email]]
+
+
+def test_a_submission_goes_to_the_lead_when_the_lead_reviews_first_with_no_email(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    with mail.record_messages() as outbox:
+        submit(walk)
+    assert outbox == []
+    [notice] = notices(users["lead"])
+    assert notice.kind == "answers_submitted"
+    assert notice.link == f"/appraisals/forms/{walk['form']['id']}/responses/{walk['id']}"
+    assert notice.emailed_at is None  # the daily digest picks it up
+    assert notices(users["manager"]) == [] and notices(users["manager_2"]) == []
+
+
+def test_a_submission_with_no_lead_step_goes_to_every_active_manager_of_the_project(walk):
+    users = walk["world"]["users"]
+    with mail.record_messages() as outbox:
+        submitted_without_lead(walk)
+    assert [message.recipients for message in outbox] == [[users["coder_a"].email]]  # the form-sent email only
+    for name in ("manager", "manager_2"):
+        assert kinds(users[name]) == ["answers_submitted"]
+        assert notices(users[name])[0].emailed_at is None
+    for name in ("old_manager", "other_manager", "lead", "admin"):
+        assert notices(users[name]) == []
+
+
+def test_a_sent_lead_review_is_a_notice_for_the_managers_only(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    submit(walk)
+    with mail.record_messages() as outbox:
+        send_lead_review(walk)
+    assert outbox == []
+    for name in ("manager", "manager_2"):
+        assert kinds(users[name]) == ["lead_review_sent"]
+    assert kinds(users["lead"]) == ["answers_submitted"]
+    assert kinds(users["coder_a"]) == ["form_sent"]
+
+
+def test_a_change_request_gives_the_employee_a_notice_and_an_email(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    with mail.record_messages() as outbox:
+        request_changes(walk)
+    assert kinds(users["coder_a"]) == ["form_sent", "changes_requested"]
+    notice = notices(users["coder_a"])[-1]
+    assert notice.link == f"/appraisals/my/{walk['id']}" and notice.emailed_at is not None
+    assert [message.recipients for message in outbox] == [[users["coder_a"].email]]
+    assert logged_templates(users["coder_a"])[-1] == (users["coder_a"].email, "appraisal_changes_requested")
+
+
+def test_a_resubmission_is_a_notice_for_the_managers_with_no_email(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    request_changes(walk)
+    with mail.record_messages() as outbox:
+        resubmit(walk)
+    assert outbox == []
+    for name in ("manager", "manager_2"):
+        assert kinds(users[name]) == ["answers_submitted", "answers_resubmitted"]
+
+
+def test_an_admin_comment_is_a_notice_for_the_managers_with_no_email(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    with mail.record_messages() as outbox:
+        add_admin_comment(walk)
+    assert outbox == []
+    for name in ("manager", "manager_2"):
+        assert kinds(users[name])[-1] == "admin_comment_added"
+        assert ADMIN_COMMENT not in notices(users[name])[-1].text
+    assert notices(users["admin"]) == []
+
+
+def test_a_submitted_offshore_review_tells_the_sender_and_the_managers_by_notice_and_email(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    share_offshore(walk)  # shared by a manager, who is told once
+    open_offshore_link(walk)
+    right_offshore_code(walk)
+    with mail.record_messages() as outbox:
+        submit_offshore_review(walk)
+    for name in ("manager", "manager_2"):
+        assert kinds(users[name])[-1] == "offshore_review_submitted"
+        assert kinds(users[name]).count("offshore_review_submitted") == 1
+        assert notices(users[name])[-1].link == f"/appraisals/forms/{walk['form']['id']}/responses/{walk['id']}"
+    assert sorted(message.recipients[0] for message in outbox) == sorted([users["manager"].email, users["manager_2"].email])
+    assert REVIEWER_EMAIL not in [message.recipients[0] for message in outbox]
+
+
+def test_an_admin_who_shared_is_told_when_the_offshore_review_comes_in(walk):
+    users = walk["world"]["users"]
+    db.session.get(ProjectGrant, ProjectGrant.query.filter_by(admin_id=users["admin"].id).one().id).level = "create"
+    db.session.commit()
+    submitted_without_lead(walk)
+    walk["manager"] = login(walk["app"], walk["world"], "admin")  # the admin shares
+    share_offshore(walk)
+    open_offshore_link(walk)
+    right_offshore_code(walk)
+    submit_offshore_review(walk)
+    assert kinds(users["admin"]) == ["offshore_review_submitted"]
+    assert logged_templates(users["admin"]) == [(users["admin"].email, "appraisal_offshore_review_submitted")]
+
+
+def test_finalising_gives_the_employee_a_notice_and_an_email_linking_to_their_result(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    with mail.record_messages() as outbox:
+        finalise(walk)
+    notice = notices(users["coder_a"])[-1]
+    assert (notice.kind, notice.link) == ("appraisal_finalised", f"/appraisals/my/{walk['id']}/result")
+    assert [message.recipients for message in outbox] == [[users["coder_a"].email]]
+    assert logged_templates(users["coder_a"])[-1] == (users["coder_a"].email, "appraisal_finalised")
+
+
+def test_nobody_is_told_about_their_own_action(walk):
+    """No workflow action today is done by one of its own recipients, so the guard is checked on the call itself."""
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    assignment = db.session.get(AppraisalAssignment, walk["id"])
+    notifications.notify("answers_resubmitted", actor=users["manager_2"], assignment=assignment)
+    assert kinds(users["manager"])[-1] == "answers_resubmitted"
+    assert "answers_resubmitted" not in kinds(users["manager_2"])
+
+
+def test_the_assignee_is_only_ever_told_about_their_own_steps(walk):
+    """Every path of an appraisal (lead review sent, offshore review, admin comment, change request, finalise): the
+    employee never gets a notice that shows reviewer-only activity."""
+    users = walk["world"]["users"]
+    for step in (send_form, extend_deadline, remind, start_answering, submit, open_response, send_lead_review,
+                 share_offshore, open_offshore_link, wrong_offshore_code, right_offshore_code, submit_offshore_review,
+                 share_with_second_reviewer, resend_offshore_link, revoke_offshore_link, add_admin_comment,
+                 request_changes, resubmit, finalise, acknowledge):
+        step(walk)
+    assert set(kinds(users["coder_a"])) <= set(notifications.ASSIGNEE_KINDS)
+    assert set(notifications.ASSIGNEE_KINDS) == {"form_sent", "changes_requested", "appraisal_finalised"}
+    assert kinds(users["coder_a"]) == ["form_sent", "changes_requested", "appraisal_finalised"]
+
+
+# ---- emails --------------------------------------------------------------------------------------------------------
+
+def test_a_failing_email_does_not_undo_or_block_the_action(walk, monkeypatch):
+    users = walk["world"]["users"]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("mail server down")
+
+    monkeypatch.setattr(mailing_tasks.send_email_task, "delay", broken)
+    status, body = send(walk["manager"], walk["form"], [users["coder_a"]])
+    assert status == 200, body
+    assignment = AppraisalAssignment.query.filter_by(form_id=walk["form"]["id"]).one()
+    assert db.session.get(AppraisalForm, walk["form"]["id"]).status == "sent"
+    [notice] = notices(users["coder_a"])
+    assert notice.emailed_at is None  # the email never went
+    walk["id"] = assignment.id
+    start_answering(walk)
+    submit(walk)
+    skip_lead_review(walk)
+    finalise(walk)
+    db.session.expire_all()
+    assert db.session.get(AppraisalAssignment, assignment.id).status == "finalised"
+    assert kinds(users["coder_a"])[-1] == "appraisal_finalised"
+
+
+def test_every_appraisal_email_links_to_the_portal_and_carries_no_answer_rating_comment_or_question(walk):
+    """Every appraisal mail template is sent by walking one appraisal end to end with realistic content."""
+    users = walk["world"]["users"]
+    with mail.record_messages() as outbox:
+        for step in (send_form, extend_deadline, remind, start_answering, submit, skip_lead_review, add_admin_comment,
+                     share_offshore, open_offshore_link, right_offshore_code, submit_offshore_review,
+                     request_changes, resubmit, finalise, acknowledge):
+            step(walk)
+    templates = {row.template_name for row in EmailLog.query.filter(EmailLog.recipient.in_(
+        [user.email for user in users.values()] + [REVIEWER_EMAIL]))}
+    on_disk = {path.stem for path in TEMPLATES.glob("appraisal_*.html")}
+    assert on_disk == {path.stem for path in TEMPLATES.glob("appraisal_*.txt")}
+    assert templates == on_disk
+    private = [ANSWERS["q_best"], "Cleared 312 charts.", "Add numbers to your best work.", ADMIN_COMMENT,
+               "Careful audits", "Thanks for the feedback.", *COMPLETE["comments"].values(), COMPLETE["summary"],
+               COMPLETE["answers"]["q_notes"], *(point["text"] for point in COMPLETE["feedback"]),
+               *(question["label"] for question in QUESTIONS), *(row["label"] for row in ROWS),
+               "Exceeds expectations", "Meets expectations", "rating", "Rating", "rated"]
+    assert len(outbox) >= len(on_disk)
+    for message in outbox:
+        for body in (message.subject, message.body, message.html):
+            for text in private:
+                assert text not in body, (message.subject, text)
+        if not message.recipients[0] == REVIEWER_EMAIL:
+            assert "http://localhost:5173/appraisals/" in message.body and "http://localhost:5173/appraisals/" in message.html
+
+
+# ---- the list ------------------------------------------------------------------------------------------------------
+
+def test_the_list_shows_my_unread_notices_newest_first(walk, clock):
+    submitted_without_lead(walk)
+    clock.now = SENT + dt.timedelta(hours=1)
+    request_changes(walk)
+    status, body = walk["employee"].get("/api/appraisals/notifications")
+    assert status == 200, body
+    data = body["data"]
+    assert data["total"] == 2 and data["page"] == 1
+    assert [item["kind"] for item in data["items"]] == ["changes_requested", "form_sent"]
+    item = data["items"][0]
+    assert set(item) == {"id", "kind", "text", "link", "formId", "assignmentId", "createdAt"}
+    assert item["link"] == f"/appraisals/my/{walk['id']}" and item["createdAt"].endswith("+05:30")
+    assert walk["manager"].get("/api/appraisals/notifications")[1]["data"]["total"] == 1  # the submission
+
+
+def test_marking_one_notice_read_takes_it_off_the_list(walk):
+    submitted_without_lead(walk)
+    [item] = walk["manager"].get("/api/appraisals/notifications")[1]["data"]["items"]
+    status, body = walk["manager"].post(f"/api/appraisals/notifications/{item['id']}/read", {})
+    assert status == 200, body
+    assert body["data"]["id"] == item["id"] and body["data"]["readAt"]
+    assert walk["manager"].get("/api/appraisals/notifications")[1]["data"]["total"] == 0
+
+
+def test_nobody_can_mark_someone_elses_notice(walk):
+    submitted_without_lead(walk)
+    [item] = walk["manager"].get("/api/appraisals/notifications")[1]["data"]["items"]
+    assert walk["employee"].post(f"/api/appraisals/notifications/{item['id']}/read", {})[0] == 404
+    assert notices(walk["world"]["users"]["manager"])[0].read_at is None
+
+
+def test_mark_all_read_clears_only_my_notices(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    add_admin_comment(walk)
+    status, body = walk["manager"].post("/api/appraisals/notifications/read-all", {})
+    assert status == 200, body
+    assert body["data"] == {"read": 2} and body["message"] == "All notices marked as read."
+    assert all(notice.read_at for notice in notices(users["manager"]))
+    assert all(notice.read_at is None for notice in notices(users["manager_2"]))
+
+
+def test_opening_the_screen_a_notice_links_to_marks_it_read(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    assert notices(users["coder_a"])[0].read_at is None
+    status, _ = walk["employee"].get(url(walk["id"]))
+    assert status == 200
+    db.session.expire_all()
+    assert notices(users["coder_a"])[0].read_at is not None
+    assert notices(users["manager"])[0].read_at is None
+    open_response(walk)
+    db.session.expire_all()
+    assert notices(users["manager"])[0].read_at is not None
+    assert notices(users["manager_2"])[0].read_at is None
+
+
+def test_a_refused_open_marks_nothing_read(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    other = login(walk["app"], walk["world"], "other_manager")
+    assert other.get(url(walk["id"]))[0] == 403
+    assert notices(users["manager"])[0].read_at is None
+
+
+# ---- the badge -----------------------------------------------------------------------------------------------------
+
+def badges(client):
+    status, body = client.get("/api/appraisals/context")
+    assert status == 200, body
+    return body["data"]["badges"]
+
+
+def test_the_badges_count_my_forms_to_fill_reviews_waiting_and_unread_notices(walk, clock):
+    send_form(walk)
+    assert badges(walk["employee"]) == {"formsToFill": 1, "reviewsWaiting": 0, "unreadNotices": 1}
+    start_answering(walk)
+    assert badges(walk["employee"])["formsToFill"] == 1
+    submit(walk)
+    assert badges(walk["employee"])["formsToFill"] == 0
+    lead = login(walk["app"], walk["world"], "lead")
+    assert badges(lead) == {"formsToFill": 0, "reviewsWaiting": 1, "unreadNotices": 1}
+    skip_lead_review(walk)
+    assert badges(walk["manager"]) == {"formsToFill": 0, "reviewsWaiting": 1, "unreadNotices": 0}
+    request_changes(walk)
+    assert badges(walk["employee"])["formsToFill"] == 1  # an update is waiting on them
+    clock.now = SENT + dt.timedelta(days=30)
+    assert badges(walk["employee"])["formsToFill"] == 0  # past the due time it is locked, not waiting
+
+
+def test_a_closed_form_is_not_waiting_to_be_filled(walk):
+    send_form(walk)
+    form = db.session.get(AppraisalForm, walk["form"]["id"])
+    form.status = "closed"
+    db.session.commit()
+    assert badges(walk["employee"])["formsToFill"] == 0

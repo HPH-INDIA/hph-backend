@@ -12,6 +12,7 @@ from app.appraisals.assignments.models import (LEAD_REVIEWED, NOT_SUBMITTED_STAT
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.notifications import services as notifications
 from app.appraisals.reviews import services as reviews
 from app.appraisals.reviews.models import LEAD, AppraisalReview
 from app.extensions import db
@@ -172,6 +173,7 @@ def send(user, assignment_id):
     events.record("lead_review_sent", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
                   details={"leadId": user.id, "rated": len(review.ratings or {})})
     db.session.commit()
+    notifications.notify("lead_review_sent", actor=user, assignment=assignment)
     message = f"{_name(assignment.employee)}'s review is with {manager_names(assignment.project_id)} now."
     return mine.get_assignment(user, assignment.id), message
 
