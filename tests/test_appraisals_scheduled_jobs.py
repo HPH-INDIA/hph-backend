@@ -140,7 +140,8 @@ def test_assignees_are_reminded_3_days_before_1_day_before_and_on_the_last_day(s
     texts = [notice.text for notice in notices(coder, "reminder_sent")]
     assert len(texts) == 3 and all("18 Dec 2026 at 23:59" in text for text in texts)
     assert [n.link for n in notices(coder, "reminder_sent")] == [f"/appraisals/my/{scene['a']}"] * 3
-    events = AppraisalEvent.query.filter_by(assignment_id=scene["a"], action="reminder_sent").all()
+    events = (AppraisalEvent.query.filter_by(assignment_id=scene["a"], action="reminder_sent")
+              .order_by(AppraisalEvent.id).all())
     assert [(e.actor_kind, e.details["trigger"], e.details["daysBefore"]) for e in events] == [
         ("system", "schedule", 3), ("system", "schedule", 1), ("system", "schedule", 0)]
 
