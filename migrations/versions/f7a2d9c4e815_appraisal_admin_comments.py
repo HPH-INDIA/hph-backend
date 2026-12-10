@@ -4,13 +4,13 @@ New table: appraisal_admin_comments. Follows the backend-only access model: RLS 
 PUBLIC / anon / authenticated, full access for hph_app when that role exists.
 
 Revision ID: f7a2d9c4e815
-Revises: c3f81a6d27e4
+Revises: f3a9c5e2b71d
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "f7a2d9c4e815"
-down_revision = "c3f81a6d27e4"
+down_revision = "f3a9c5e2b71d"
 branch_labels = None
 depends_on = None
 
