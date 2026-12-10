@@ -139,6 +139,8 @@ LEAD_VIEW_KEYS = {
     # the assignment and the form
     "id", "formId", "title", "period", "sentBy", "sentAt", "deadline", "daysLeft", "daysLeftLabel", "overdue", "status",
     "submittedAt", "form", "sections", "answers", "savedAt", "answerVersion", "canEdit", "openQuestions",
+    # whether the form is closed
+    "closed",
     # the lead's own review
     "employee", "leadReview", "canLeadReview", "leadSendChecks", "sendsTo",
 }

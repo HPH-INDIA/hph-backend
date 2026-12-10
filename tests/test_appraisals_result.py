@@ -18,14 +18,16 @@ EMPLOYEE_KEYS = {"id", "formId", "title", "period", "sentBy", "sentAt", "deadlin
                  "status", "submittedAt", "finalisedAt", "overallRating", "acknowledgedAt", "form", "sections", "answers",
                  "savedAt", "answerVersion", "canEdit", "openQuestions", "canAcknowledge", "acknowledgement",
                  # while changes are requested: the request's round, message, due time and reopened questions
-                 "changeRequest"}
+                 "changeRequest",
+                 # whether the form is closed
+                 "closed"}
 # Once finalised the manager's review is added, with only these parts.
 EMPLOYEE_REVIEW_KEYS = {"ratings", "comments", "summary", "overallRating", "feedback", "savedAt", "finalisedAt", "finalisedBy"}
 # Once finalised (and acknowledged) the manager's answers to manager-answered questions are added too; never before.
 FINALISED_KEYS = EMPLOYEE_KEYS | {"review", "managerAnswers"}
 FEEDBACK_KEYS = {"kind", "text", "dueDate"}
 LIST_KEYS = {"id", "formId", "title", "period", "sentBy", "sentAt", "deadline", "daysLeft", "daysLeftLabel", "overdue",
-             "status", "submittedAt", "finalisedAt", "overallRating", "acknowledgedAt"}
+             "status", "submittedAt", "finalisedAt", "overallRating", "acknowledgedAt", "closed"}
 PRIVATE_REASON = "Private reason for the overall"
 REVIEW = {**COMPLETE, "overallRating": 4, "overallReason": PRIVATE_REASON,
           "feedback": [*COMPLETE["feedback"], {"kind": "improvement", "text": "Speed on long charts"},
