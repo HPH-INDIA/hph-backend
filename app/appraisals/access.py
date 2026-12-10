@@ -14,6 +14,8 @@ project-scoped decision is made here.
 """
 from flask_smorest import abort
 
+from app.appraisals.admin_comments.models import COMMENT_LEVELS
+from app.appraisals.forms.models import CLOSED
 from app.extensions import db
 from app.users.models import Project
 
@@ -281,8 +283,7 @@ def history_viewer(user, assignment_id):
 # ---- admin comments --------------------------------------------------------------
 
 # Who may add an admin comment: an admin with Write or Create on the project. Not a manager, not a Super Admin
-# (whose level everywhere is Read), never a lead.
-ADMIN_COMMENT_LEVELS = (LEVEL_WRITE, LEVEL_CREATE)
+# (whose level everywhere is Read), never a lead. COMMENT_LEVELS (Write and Create) is what the comments table accepts.
 
 
 def admin_comments_visible(user, assignment, is_assignee):
@@ -292,14 +293,14 @@ def admin_comments_visible(user, assignment, is_assignee):
 
 
 def can_add_admin_comment(user, project):
-    return project_level(user, project) in ADMIN_COMMENT_LEVELS
+    return project_level(user, project) in COMMENT_LEVELS
 
 
 def require_admin_commenter(user, assignment_id):
     """(assignment, level) when `user` may add an admin comment to it; 404 / 403 otherwise."""
     assignment, is_assignee = assignment_access(user, assignment_id)
     level = project_level(user, assignment.project)
-    if is_assignee or level not in ADMIN_COMMENT_LEVELS:
+    if is_assignee or level not in COMMENT_LEVELS:
         abort(403, message="Only an admin with Write or Create on this project can add a comment.")
     return assignment, level
 
@@ -337,7 +338,7 @@ def can_close_forms(user, project):
 def form_closed(assignment):
     """True once the assignment's form is closed: every write on it (answers, files, reviews, change requests,
     admin comments, shares) is refused. Acknowledging a finalised result is the one thing that still works."""
-    return assignment.form.status == "closed"
+    return assignment.form.status == CLOSED
 
 
 def refuse_if_closed(assignment):

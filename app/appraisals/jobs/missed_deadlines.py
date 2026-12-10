@@ -15,10 +15,11 @@ from flask import render_template
 
 from app.appraisals import rules
 from app.appraisals.assignments.models import OVERDUE_ABLE_STATUSES, AppraisalAssignment
+from app.appraisals.common import person_name
 from app.appraisals.events import services as events
 from app.appraisals.events.models import AppraisalEvent
 from app.appraisals.forms import services as form_services
-from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.forms.models import SENT, AppraisalForm
 from app.appraisals.notifications import services as notifications
 from app.extensions import db
 from app.mailing.tasks import send_email_task
@@ -28,10 +29,6 @@ log = logging.getLogger(__name__)
 
 ACTION = "missed_deadline_listed"
 TEMPLATE = "appraisal_deadline_passed"
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip()
 
 
 def _day_text(day):
@@ -55,7 +52,7 @@ def _missed(form_id, day):
 def _form_ids(day):
     start, end = _window(day)
     rows = (AppraisalAssignment.query.join(AppraisalForm, AppraisalForm.id == AppraisalAssignment.form_id)
-            .filter(AppraisalForm.status == "sent", AppraisalAssignment.status.in_(OVERDUE_ABLE_STATUSES),
+            .filter(AppraisalForm.status == SENT, AppraisalAssignment.status.in_(OVERDUE_ABLE_STATUSES),
                     AppraisalAssignment.deadline >= start, AppraisalAssignment.deadline < end)
             .with_entities(AppraisalAssignment.form_id).distinct().all())
     return sorted(row.form_id for row in rows)
@@ -69,7 +66,7 @@ def _listed_managers(form, day):
 def _email(manager, form, people, day):
     context = {
         "first_name": manager.first_name, "form_title": form.title, "day": _day_text(day),
-        "people": [{"name": _name(a.employee), "emp_id": a.employee.emp_id} for a in people],
+        "people": [{"name": person_name(a.employee), "emp_id": a.employee.emp_id} for a in people],
         "link": notifications.portal_link(f"/appraisals/forms/{form.id}/responses?filter=pending"),
     }
     send_email_task.delay(
@@ -84,7 +81,7 @@ def _email(manager, form, people, day):
 def _list_form(form_id, day, summary):
     form = AppraisalForm.query.filter_by(id=form_id).with_for_update().one()
     people = _missed(form.id, day)
-    if form.status != "sent" or not people:
+    if form.status != SENT or not people:
         db.session.rollback()
         return
     done = _listed_managers(form, day)

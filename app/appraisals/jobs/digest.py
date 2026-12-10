@@ -17,6 +17,7 @@ from flask import render_template
 
 from app.appraisals import rules
 from app.appraisals.assignments.models import AppraisalAssignment
+from app.appraisals.common import person_name
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications import services as notifications
 from app.appraisals.notifications.models import SUBMITTED, AppraisalNotification
@@ -40,10 +41,6 @@ def _waiting(cut):
     return AppraisalNotification.query.filter(AppraisalNotification.kind == SUBMITTED,
                                               AppraisalNotification.emailed_at.is_(None),
                                               AppraisalNotification.created_at < cut)
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip()
 
 
 def _email(person, rows):
@@ -72,7 +69,7 @@ def _digest_for(recipient_id, cut, now):
     for notice in notices:
         assignment = assignments.get(notice.assignment_id)
         if assignment is not None:
-            rows.append({"name": _name(assignment.employee), "emp_id": assignment.employee.emp_id,
+            rows.append({"name": person_name(assignment.employee), "emp_id": assignment.employee.emp_id,
                          "form_title": assignment.form.title, "link": notifications.portal_link(notice.link)})
         notice.emailed_at = now
     if rows:

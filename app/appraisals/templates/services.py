@@ -5,6 +5,7 @@ from flask_smorest import abort
 from sqlalchemy import or_
 
 from app.appraisals import access
+from app.appraisals.common import person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as forms
 from app.appraisals.templates.models import AppraisalTemplate
@@ -15,10 +16,6 @@ SHARED_NOT_DELETED = "A shared template can't be deleted."
 
 def _iso(value):
     return value.isoformat() if value is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
 
 
 def _offered(project):
@@ -51,7 +48,7 @@ def serialize_template(template, user):
         "projectId": template.project_id,
         "shared": template.shared,
         "sharedAt": _iso(template.shared_at),
-        "sharedBy": _name(template.shared_by),
+        "sharedBy": person_name(template.shared_by),
         "sectionCount": len(sections),
         "questionCount": sum(len(section.get("questions", [])) for section in sections),
         "createdAt": _iso(template.created_at),

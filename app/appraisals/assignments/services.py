@@ -9,10 +9,11 @@ from app.appraisals import access, rules
 from app.appraisals.assignments.models import (CHANGES_REQUESTED, FINALISED_STATUSES, NOT_STARTED,
                                               NOT_SUBMITTED_STATUSES, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD,
                                               AppraisalAssignment, display_status, employee_change)
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
-from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.forms.models import DRAFT, SCHEDULED, SENT, AppraisalForm
 from app.appraisals.notifications import services as notifications
 from app.appraisals.offshore import services as offshore
 from app.extensions import db
@@ -23,10 +24,6 @@ NEEDS_EMPLOYEE_QUESTION = "Add at least one question for the employee to answer.
 NEEDS_PERIOD = "Choose the period this form covers."
 NEEDS_WINDOW = "Choose how long people have to answer."
 WINDOW_PASSED = "The window's end has already passed. Choose a later end."
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip()
 
 
 def _day(moment):
@@ -93,7 +90,7 @@ def assign_step(user, form_id):
         "roles": sorted(roles.values(), key=lambda role: (role["title"], role["id"])),
         "people": [{
             "userId": person.id,
-            "name": _name(person),
+            "name": person_name(person),
             "empId": person.emp_id,
             "roleId": person.role_id,
             "role": person.role.title,
@@ -110,15 +107,11 @@ def _refuse(message):
 
 
 def _names(users):
-    return ", ".join(_name(user) for user in users)
+    return ", ".join(person_name(user) for user in users)
 
 
 def _count(count):
     return f"{count} {'person' if count == 1 else 'people'}"
-
-
-def _india_iso(moment):
-    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
 
 
 def _locked_form(user, form_id, statuses, refusal):
@@ -170,7 +163,7 @@ def deliver(form, recipients, chosen_role_ids, *, actor, sender_id, sent_at, cou
             form_id=form.id, project_id=form.project_id, employee_id=person.id, role_id=person.role_id,
             role_title=person.role.title, status=NOT_STARTED, deadline=closes,
             added_individually=person.role_id not in chosen))
-    form.status = "sent"
+    form.status = SENT
     form.sent_at = sent_at
     form.sent_by_id = sender_id
     form.deadline = closes
@@ -179,8 +172,8 @@ def deliver(form, recipients, chosen_role_ids, *, actor, sender_id, sent_at, cou
     events.record("form_sent", actor, project=form.project_id, form=form, details={
         "people": len(recipients),
         "window": {"mode": form.window_mode, "days": form.window_days,
-                   "fixedEnd": _india_iso(form.window_fixed_end) if form.window_fixed_end else None},
-        "deadline": _india_iso(closes),
+                   "fixedEnd": india_iso(form.window_fixed_end) if form.window_fixed_end else None},
+        "deadline": india_iso(closes),
         **(details or {}),
     })
     return closes
@@ -188,7 +181,7 @@ def deliver(form, recipients, chosen_role_ids, *, actor, sender_id, sent_at, cou
 
 def send_form(user, form_id, data):
     """Send a draft, or a scheduled form, now to the people chosen. The recipient list is worked out again here."""
-    form = _locked_form(user, form_id, ("draft", "scheduled"), "This form has already been sent.")
+    form = _locked_form(user, form_id, (DRAFT, SCHEDULED), "This form has already been sent.")
     now = form_services.india_now()
     recipients, chosen = _checked_recipients(form, data, now)
     closes = deliver(form, recipients, chosen, actor=user, sender_id=user.id, sent_at=now, counted_from=now)
@@ -203,14 +196,14 @@ def send_form(user, form_id, data):
 
 def schedule_send(user, form_id, data):
     """Save the roles and people chosen and send the form to them later (``jobs.scheduled_send``)."""
-    form = _locked_form(user, form_id, ("draft",), "Only a draft form can be scheduled.")
+    form = _locked_form(user, form_id, (DRAFT,), "Only a draft form can be scheduled.")
     send_at = data["send_at"]
     if send_at.tzinfo is None:
         send_at = send_at.replace(tzinfo=rules.INDIA)
     if send_at <= form_services.india_now():
         abort(422, messages={"sendAt": ["Choose a send time in the future."]})
     recipients, chosen = _checked_recipients(form, data, send_at)
-    form.status = "scheduled"
+    form.status = SCHEDULED
     form.scheduled_send_at = send_at
     form.chosen_roles = chosen
     form.draft_people = [person.id for person in recipients]
@@ -218,7 +211,7 @@ def schedule_send(user, form_id, data):
     form.sent_by_id = user.id
     form.updated_by_id = user.id
     events.record("form_scheduled", user, project=form.project_id, form=form,
-                  details={"people": len(recipients), "sendAt": _india_iso(send_at)})
+                  details={"people": len(recipients), "sendAt": india_iso(send_at)})
     db.session.commit()
     db.session.refresh(form)
     at = send_at.astimezone(rules.INDIA)
@@ -228,10 +221,10 @@ def schedule_send(user, form_id, data):
 
 def cancel_schedule(user, form_id):
     """Back to draft, keeping the roles and people chosen."""
-    form = _locked_form(user, form_id, ("scheduled",), "This form is not scheduled.")
+    form = _locked_form(user, form_id, (SCHEDULED,), "This form is not scheduled.")
     events.record("form_schedule_cancelled", user, project=form.project_id, form=form,
-                  details={"sendAt": _india_iso(form.scheduled_send_at)})
-    form.status = "draft"
+                  details={"sendAt": india_iso(form.scheduled_send_at)})
+    form.status = DRAFT
     form.scheduled_send_at = None
     form.sent_by_id = None
     form.updated_by_id = user.id
@@ -247,7 +240,7 @@ NOBODY_LEFT = "Nobody on the saved list can still be sent the form."
 
 def due_scheduled_form_ids(now):
     return [form_id for (form_id,) in db.session.query(AppraisalForm.id)
-            .filter(AppraisalForm.status == "scheduled", AppraisalForm.scheduled_send_at <= now)
+            .filter(AppraisalForm.status == SCHEDULED, AppraisalForm.scheduled_send_at <= now)
             .order_by(AppraisalForm.scheduled_send_at, AppraisalForm.id).all()]
 
 
@@ -268,7 +261,7 @@ def send_scheduled_form(form_id, now):
     there was nothing to do (it was cancelled, sent already, or is not due). Safe to run twice: the form row
     is locked and its status checked again, so only one run can send it."""
     form = db.session.get(AppraisalForm, form_id, with_for_update=True, populate_existing=True)
-    if form is None or form.status != "scheduled" or form.scheduled_send_at > now:
+    if form is None or form.status != SCHEDULED or form.scheduled_send_at > now:
         db.session.rollback()
         return None
     scheduled_for = form.scheduled_send_at
@@ -283,23 +276,23 @@ def send_scheduled_form(form_id, now):
         if reason is None:
             recipients.append(person)
         else:
-            skipped.append({"userId": person_id, "name": _name(person) if person else None, "reason": reason})
+            skipped.append({"userId": person_id, "name": person_name(person) if person else None, "reason": reason})
 
     missing = blockers(form, scheduled_for)
     closes = _deadline(form, scheduled_for)
     if not missing and closes is not None and closes <= now:
         missing = [WINDOW_PASSED]
     if missing or not recipients:
-        form.status = "draft"
+        form.status = DRAFT
         form.scheduled_send_at = None
         form.sent_by_id = None
         events.record("scheduled_send_failed", None, project=form.project_id, form=form, details={
-            "scheduledFor": _india_iso(scheduled_for), "reason": " ".join(missing) or NOBODY_LEFT, "skipped": skipped})
+            "scheduledFor": india_iso(scheduled_for), "reason": " ".join(missing) or NOBODY_LEFT, "skipped": skipped})
         db.session.commit()
         return "failed"
 
     deliver(form, recipients, form.chosen_roles or [], actor=None, sender_id=form.sent_by_id, sent_at=now,
-            counted_from=scheduled_for, details={"scheduledFor": _india_iso(scheduled_for), "skipped": skipped})
+            counted_from=scheduled_for, details={"scheduledFor": india_iso(scheduled_for), "skipped": skipped})
     db.session.commit()
     notifications.notify("form_sent", form=form)
     return "sent"
@@ -370,14 +363,14 @@ def serialize_response_row(assignment, user, now):
     return {
         "id": assignment.id,
         "employeeId": assignment.employee_id,
-        "name": _name(assignment.employee),
+        "name": person_name(assignment.employee),
         "empId": assignment.employee.emp_id,
         "roleId": assignment.role_id,
         "role": assignment.role_title,
         "status": assignment.status,
         "displayStatus": display_status(assignment.status, assignment.deadline, now),
-        "submittedAt": _india_iso(assignment.latest_submitted_at),
-        "deadline": _india_iso(assignment.deadline),
+        "submittedAt": india_iso(assignment.latest_submitted_at),
+        "deadline": india_iso(assignment.deadline),
         "canOpen": submitted,
         "canReview": (assignment.status in WAITING_FOR_MANAGER_STATUSES
                       and access.reviews_as_manager(user, assignment.project) and not access.form_closed(assignment)),
@@ -404,7 +397,7 @@ def list_responses(user, form_id, args):
                    .offset((page - 1) * page_size).limit(page_size).all())
     now = form_services.india_now()
     # Remind and Extend deadline: a manager of the project, while the form is out.
-    manages_deadlines = form.status == "sent" and access.manages_deadlines(user, form.project)
+    manages_deadlines = form.status == SENT and access.manages_deadlines(user, form.project)
     items = [{**serialize_response_row(assignment, user, now),
               "canRemind": manages_deadlines and deadlines.can_remind(assignment, now),
               **lead_reviews.row_fields(assignment, user, as_lead)} for assignment in assignments]
@@ -419,5 +412,5 @@ def waiting_for_manager_count(user):
     if not project_ids:
         return 0
     return (AppraisalAssignment.query.join(AppraisalForm, AppraisalForm.id == AppraisalAssignment.form_id)
-            .filter(AppraisalForm.project_id.in_(project_ids), AppraisalForm.status == "sent",
+            .filter(AppraisalForm.project_id.in_(project_ids), AppraisalForm.status == SENT,
                     AppraisalAssignment.status.in_(WAITING_FOR_MANAGER_STATUSES)).count())

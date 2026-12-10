@@ -13,6 +13,7 @@ import logging
 from flask import render_template
 
 from app.appraisals import rules
+from app.appraisals.common import person_name
 from app.appraisals.events import services as events
 from app.appraisals.events.models import AppraisalEvent
 from app.appraisals.forms import services as form_services
@@ -25,10 +26,6 @@ log = logging.getLogger(__name__)
 ACTION = "offshore_reminder_sent"
 TEMPLATE = "appraisal_offshore_reminder"
 DAYS_BEFORE = 2
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else ""
 
 
 def _day(moment):
@@ -55,7 +52,7 @@ def _candidate_ids(now):
 
 
 def _email(share):
-    context = {"reviewer_name": share.reviewer_name, "sender_name": _name(share.shared_by) or "Your contact",
+    context = {"reviewer_name": share.reviewer_name, "sender_name": person_name(share.shared_by) or "Your contact",
                "expires": _day(share.expires_at)}
     send_email_task.delay(
         recipient=share.reviewer_email,

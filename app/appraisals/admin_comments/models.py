@@ -1,4 +1,5 @@
 """Admin comments: one row per remark, keeping the author's grant level at the time it was written."""
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 COMMENT_LEVELS = ("write", "create")
@@ -7,7 +8,7 @@ COMMENT_LEVELS = ("write", "create")
 class AppraisalAdminComment(db.Model):
     __tablename__ = "appraisal_admin_comments"
     __table_args__ = (
-        db.CheckConstraint("author_level IN ('write', 'create')", name="ck_appraisal_admin_comments_author_level"),
+        db.CheckConstraint(sql_in("author_level", COMMENT_LEVELS), name="ck_appraisal_admin_comments_author_level"),
         db.Index("ix_appraisal_admin_comments_assignment", "assignment_id", "id"),
     )
 

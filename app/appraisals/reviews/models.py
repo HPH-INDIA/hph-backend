@@ -4,6 +4,7 @@ A review holds ratings by rating item key (the question key, or "<question key>:
 comments by question key, both as JSON, so renaming a label never breaks them. Feedback points are rows so they
 keep their order and an action item keeps its due date.
 """
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 LEAD = "lead"
@@ -16,15 +17,11 @@ ACTION = "action"
 FEEDBACK_KINDS = (STRENGTH, IMPROVEMENT, ACTION)
 
 
-def _in(column, values):
-    return f"{column} IN ({', '.join(repr(value) for value in values)})"
-
-
 class AppraisalReview(db.Model):
     __tablename__ = "appraisal_reviews"
     __table_args__ = (
         db.UniqueConstraint("assignment_id", "kind", name="uq_appraisal_reviews_assignment_kind"),
-        db.CheckConstraint(_in("kind", REVIEW_KINDS), name="ck_appraisal_reviews_kind"),
+        db.CheckConstraint(sql_in("kind", REVIEW_KINDS), name="ck_appraisal_reviews_kind"),
         db.CheckConstraint("overall_rating IS NULL OR overall_rating BETWEEN 1 AND 5", name="ck_appraisal_reviews_overall_rating"),
     )
 
@@ -54,7 +51,7 @@ class AppraisalReview(db.Model):
 class AppraisalFeedbackPoint(db.Model):
     __tablename__ = "appraisal_feedback_points"
     __table_args__ = (
-        db.CheckConstraint(_in("kind", FEEDBACK_KINDS), name="ck_appraisal_feedback_points_kind"),
+        db.CheckConstraint(sql_in("kind", FEEDBACK_KINDS), name="ck_appraisal_feedback_points_kind"),
         db.Index("ix_appraisal_feedback_points_assignment", "assignment_id", "kind", "position"),
     )
 

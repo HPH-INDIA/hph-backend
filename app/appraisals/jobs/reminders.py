@@ -19,7 +19,7 @@ from app.appraisals.assignments.models import OVERDUE_ABLE_STATUSES, AppraisalAs
 from app.appraisals.deadlines import services as deadlines
 from app.appraisals.events.models import AppraisalEvent
 from app.appraisals.forms import services as form_services
-from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.forms.models import SENT, AppraisalForm
 from app.appraisals.notifications import services as notifications
 from app.extensions import db
 
@@ -48,7 +48,7 @@ def _already_sent(assignment, day):
 def _candidate_ids(now):
     return [row.id for row in (
         AppraisalAssignment.query.join(AppraisalForm, AppraisalForm.id == AppraisalAssignment.form_id)
-        .filter(AppraisalForm.status == "sent", AppraisalAssignment.status.in_(OVERDUE_ABLE_STATUSES),
+        .filter(AppraisalForm.status == SENT, AppraisalAssignment.status.in_(OVERDUE_ABLE_STATUSES),
                 AppraisalAssignment.deadline > now)
         .order_by(AppraisalAssignment.id).with_entities(AppraisalAssignment.id).all())]
 
@@ -56,7 +56,7 @@ def _candidate_ids(now):
 def _remind(assignment_id, now):
     """Remind one assignee if a reminder is due today and not yet sent. True when one went."""
     assignment = (AppraisalAssignment.query.filter_by(id=assignment_id).with_for_update().one_or_none())
-    if assignment is None or assignment.form.status != "sent":
+    if assignment is None or assignment.form.status != SENT:
         return False
     day = _due_day(assignment, now)
     if day is None or _already_sent(assignment, day):

@@ -7,12 +7,13 @@ comments, offshore reviews or history about admins and offshore reviewers. Acces
 """
 from flask_smorest import abort
 
-from app.appraisals import access, rules
+from app.appraisals import access, assignment_view, rules
 from app.appraisals.assignments.models import (LEAD_REVIEWED, NOT_SUBMITTED_STATUSES, SUBMITTED, WITH_LEAD, AppraisalAssignment,
                                                employee_change)
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
-from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.forms.models import CLOSED, SENT, AppraisalForm
 from app.appraisals.notifications import services as notifications
 from app.appraisals.reviews import services as reviews
 from app.appraisals.reviews.models import LEAD, AppraisalReview
@@ -54,16 +55,7 @@ def waiting_on_lead(assignment):
     return assignment.status == WITH_LEAD
 
 
-
-
 # ---- reading -------------------------------------------------------------------------------
-
-def _india_iso(value):
-    return value.astimezone(rules.INDIA).isoformat() if value is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
 
 
 def lead_review(assignment):
@@ -85,7 +77,7 @@ def manager_names(project_id):
     managers = (User.query.join(Role, Role.id == User.role_id).join(RoleType, RoleType.id == Role.role_type_id)
                 .filter(User.project_id == project_id, User.is_active.is_(True), RoleType.code == "manager")
                 .order_by(User.first_name, User.last_name, User.id).all())
-    names = [_name(manager) for manager in managers]
+    names = [person_name(manager) for manager in managers]
     if not names:
         return "the manager"
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
@@ -98,10 +90,10 @@ def for_lead(assignment):
     review = lead_review(assignment)
     employee = assignment.employee
     return {
-        "employee": {"id": employee.id, "name": _name(employee), "empId": employee.emp_id, "role": assignment.role_title},
+        "employee": {"id": employee.id, "name": person_name(employee), "empId": employee.emp_id, "role": assignment.role_title},
         "employeeChange": employee_change(assignment, rules.india_date(form_services.india_now())),
-        "leadReview": {**_review_fields(review), "savedAt": _india_iso(review.saved_at) if review else None,
-                       "sentAt": _india_iso(review.sent_at) if review else None},
+        "leadReview": {**_review_fields(review), "savedAt": india_iso(review.saved_at) if review else None,
+                       "sentAt": india_iso(review.sent_at) if review else None},
         "canLeadReview": waiting_on_lead(assignment),
         "leadSendChecks": send_checks(assignment, review, values),
         "sendsTo": manager_names(assignment.project_id),
@@ -158,13 +150,12 @@ def save(user, assignment_id, data):
     review.reviewer_id = user.id
     review.saved_at = now
     db.session.commit()
-    return {"savedAt": _india_iso(now)}
+    return {"savedAt": india_iso(now)}
 
 
 def send(user, assignment_id):
     """Send the lead's review to the manager when every item is rated and every flagged gap has a comment: the
     assignment becomes Lead reviewed and the lead's inputs lock. Returns (the lead's view, the success message)."""
-    from app.appraisals.mine import services as mine  # the assignment view lives there
     now = form_services.india_now()
     assignment = _locked_for_lead(user, assignment_id)
     review = lead_review(assignment)
@@ -177,8 +168,8 @@ def send(user, assignment_id):
                   details={"leadId": user.id, "rated": len(review.ratings or {})})
     db.session.commit()
     notifications.notify("lead_review_sent", actor=user, assignment=assignment)
-    message = f"{_name(assignment.employee)}'s review is with {manager_names(assignment.project_id)} now."
-    return mine.get_assignment(user, assignment.id), message
+    message = f"{person_name(assignment.employee)}'s review is with {manager_names(assignment.project_id)} now."
+    return assignment_view.get_assignment(user, assignment.id), message
 
 
 # ---- what the manager and admins see -----------------------------------------------------------
@@ -188,11 +179,11 @@ def _lead_step(assignment):
     sent = assignment.status != WITH_LEAD and review is not None and review.sent_at is not None
     skipped = assignment.lead_skipped_at is not None
     step = {
-        "name": _name(assignment.lead),
+        "name": person_name(assignment.lead),
         "status": "skipped" if skipped else "sent" if sent else "with_lead",
-        "sentAt": _india_iso(review.sent_at) if sent else None,
-        "skippedAt": _india_iso(assignment.lead_skipped_at),
-        "skippedBy": _name(db.session.get(User, assignment.lead_skipped_by_id)) if assignment.lead_skipped_by_id else None,
+        "sentAt": india_iso(review.sent_at) if sent else None,
+        "skippedAt": india_iso(assignment.lead_skipped_at),
+        "skippedBy": person_name(db.session.get(User, assignment.lead_skipped_by_id)) if assignment.lead_skipped_by_id else None,
         "skipReason": assignment.lead_skip_reason,
     }
     if sent:
@@ -222,7 +213,6 @@ REASON_NEEDED = "Give a reason for skipping the lead review."
 def skip(user, assignment_id, reason):
     """The manager skips the lead review with a reason: the assignment moves to Submitted, the lead keeps no say, and
     an event records it. Returns the manager's view."""
-    from app.appraisals.mine import services as mine  # the assignment view lives there
     now = form_services.india_now()
     assignment = access.require_manager_reviewer(user, assignment_id)
     db.session.refresh(assignment, with_for_update=True)
@@ -240,7 +230,7 @@ def skip(user, assignment_id, reason):
                   details={"leadId": assignment.lead_id, "reason": reason})
     db.session.commit()
     notifications.notify("lead_review_skipped", actor=user, assignment=assignment)
-    return mine.get_assignment(user, assignment.id)
+    return assignment_view.get_assignment(user, assignment.id)
 
 
 # ---- a lead's team ---------------------------------------------------------------------------------
@@ -270,7 +260,7 @@ def expected_lead(assignment):
 
 def row_fields(assignment, user, as_lead):
     """What the lead step adds to a responses row; for a lead, what they may do on it replaces the manager's flags."""
-    fields = {"lead": _name(expected_lead(assignment))}
+    fields = {"lead": person_name(expected_lead(assignment))}
     if as_lead:
         fields["canOpen"] = access.reads_as_lead(user, assignment)
         fields["canReview"] = fields["canOpen"] and waiting_on_lead(assignment)
@@ -288,11 +278,11 @@ def team_forms(user):
             .join(AppraisalAssignment, AppraisalAssignment.form_id == AppraisalForm.id)
             .join(User, User.id == AppraisalAssignment.employee_id)
             .filter(AppraisalForm.project_id == user.project_id, AppraisalForm.lead_review.is_(True),
-                    AppraisalForm.status.in_(("sent", "closed")), team_filter(user))
+                    AppraisalForm.status.in_((SENT, CLOSED)), team_filter(user))
             .group_by(AppraisalForm.id).order_by(AppraisalForm.sent_at.desc(), AppraisalForm.id.desc()).all())
     items = [{"id": form.id, "title": form.title,
               "period": rules.period_label(form.period_type, form.period_start, form.period_end, form.fy_start_month),
-              "deadline": _india_iso(form.deadline), "status": form.status, "waiting": count} for form, count in rows]
+              "deadline": india_iso(form.deadline), "status": form.status, "waiting": count} for form, count in rows]
     return {"items": items, "total": len(items)}
 
 
@@ -301,5 +291,5 @@ def waiting_for_lead_count(user):
     if not access.reviews_as_lead(user):
         return 0
     return (AppraisalAssignment.query.join(AppraisalForm, AppraisalForm.id == AppraisalAssignment.form_id)
-            .filter(AppraisalForm.status == "sent", AppraisalAssignment.lead_id == user.id,
+            .filter(AppraisalForm.status == SENT, AppraisalAssignment.lead_id == user.id,
                     AppraisalAssignment.status == WITH_LEAD).count())

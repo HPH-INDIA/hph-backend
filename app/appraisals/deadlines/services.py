@@ -13,8 +13,10 @@ from flask_smorest import abort
 from app.appraisals import access, rules
 from app.appraisals.assignments.models import (NOT_SUBMITTED_STATUSES, OVERDUE_ABLE_STATUSES, AppraisalAssignment,
                                                display_status, is_overdue)
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.forms.models import CLOSED, SENT
 from app.extensions import db
 from app.mailing.tasks import send_email_task
 from app.users.models import User
@@ -24,10 +26,6 @@ EXTENDABLE_STATUSES = OVERDUE_ABLE_STATUSES
 # Who a reminder goes to: anyone who has not submitted yet.
 REMINDABLE_STATUSES = NOT_SUBMITTED_STATUSES
 REMINDER_TEMPLATE = "appraisal_reminder"
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip()
 
 
 def _count(count):
@@ -44,12 +42,8 @@ def _when(moment):
     return f"{_day(moment)} at {moment.astimezone(rules.INDIA):%H:%M}"
 
 
-def _india_iso(moment):
-    return moment.astimezone(rules.INDIA).isoformat()
-
-
 def _names(assignments):
-    return ", ".join(_name(assignment.employee) for assignment in assignments)
+    return ", ".join(person_name(assignment.employee) for assignment in assignments)
 
 
 def can_remind(assignment, now):
@@ -61,9 +55,9 @@ def _form(user, form_id, lock=False):
     form = form_services.form_for(user, form_id, access.DEADLINES_LEVEL)
     if lock:
         db.session.refresh(form, with_for_update=True)
-    if form.status == "closed":
+    if form.status == CLOSED:
         abort(409, message="This form is closed.")
-    if form.status != "sent":
+    if form.status != SENT:
         abort(409, message="This form has not been sent yet.")
     return form
 
@@ -87,9 +81,9 @@ def extendable_people(user, form_id):
     now = form_services.india_now()
     rows = _assignments(form, EXTENDABLE_STATUSES)
     return {"items": [{
-        "id": row.id, "name": _name(row.employee), "empId": row.employee.emp_id, "role": row.role_title,
+        "id": row.id, "name": person_name(row.employee), "empId": row.employee.emp_id, "role": row.role_title,
         "status": row.status, "displayStatus": display_status(row.status, row.deadline, now),
-        "deadline": _india_iso(row.deadline),
+        "deadline": india_iso(row.deadline),
     } for row in rows], "total": len(rows)}
 
 
@@ -130,13 +124,13 @@ def extend(user, form_id, data):
         abort(422, message=f"Everyone chosen already has until {_when(new)} or later.")
     for assignment in moved:
         events.record("deadline_extended", user, project=form.project_id, form=form, assignment=assignment, details={
-            "oldDeadline": _india_iso(assignment.deadline), "newDeadline": _india_iso(new), "reason": reason,
+            "oldDeadline": india_iso(assignment.deadline), "newDeadline": india_iso(new), "reason": reason,
             "everyone": everyone})
         assignment.deadline = new
     if everyone and form.deadline is not None and form.deadline < new:
         form.deadline = new
     db.session.commit()
-    return ({"extended": len(moved), "deadline": _india_iso(new)},
+    return ({"extended": len(moved), "deadline": india_iso(new)},
             f"Deadline extended for {_count(len(moved))} to {_when(new)}.")
 
 
@@ -169,7 +163,7 @@ def _remind_one(user, form, assignment_id, now):
     [assignment] = _assignments(form, ids=[assignment_id]) or [None]
     if assignment is None:
         abort(422, message="That person is not on this form.")
-    name = _name(assignment.employee)
+    name = person_name(assignment.employee)
     if assignment.status not in REMINDABLE_STATUSES:
         abort(409, message=f"{name} has already submitted.")
     if not can_remind(assignment, now):

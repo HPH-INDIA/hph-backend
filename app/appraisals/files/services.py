@@ -15,6 +15,7 @@ from uuid import uuid4
 from flask_smorest import abort
 
 from app.appraisals import access
+from app.appraisals.common import india_iso
 from app.appraisals.answers import services as answers
 from app.appraisals.answers.models import AppraisalAnswer
 from app.appraisals.answers.shapes import AnswerError
@@ -147,7 +148,7 @@ def attach(user, assignment_id, data):
         except storage.StorageUnavailable:
             pass
         raise
-    return {"file": row.reference(), "answer": refs, "savedAt": mine._india_iso(now), "status": mine._employee_status(assignment)}
+    return {"file": row.reference(), "answer": refs, "savedAt": india_iso(now), "status": mine.employee_status(assignment)}
 
 
 def _file(file_id):
@@ -187,7 +188,7 @@ def remove(user, file_id):
             _storage_failed()
         db.session.delete(row)
     db.session.commit()
-    return {"answer": refs, "savedAt": mine._india_iso(now), "status": mine._employee_status(assignment)}
+    return {"answer": refs, "savedAt": india_iso(now), "status": mine.employee_status(assignment)}
 
 
 def download(user, file_id):

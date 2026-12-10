@@ -1,4 +1,5 @@
 """In-portal notices: one row per recipient per event, shown in the Appraisals section until read."""
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 # The kinds are the audit action that caused the notice.
@@ -37,9 +38,7 @@ class AppraisalNotification(db.Model):
 
     __tablename__ = "appraisal_notifications"
     __table_args__ = (
-        db.CheckConstraint("kind IN ('form_sent', 'changes_requested', 'appraisal_finalised', 'answers_submitted', "
-                           "'answers_resubmitted', 'lead_review_sent', 'admin_comment_added', "
-                           "'offshore_review_submitted', 'reminder_sent', 'appraisal_acknowledged')", name="ck_appraisal_notifications_kind"),
+        db.CheckConstraint(sql_in("kind", NOTICE_KINDS), name="ck_appraisal_notifications_kind"),
         db.Index("ix_appraisal_notifications_recipient", "recipient_id", "read_at", "created_at"),
         db.Index("ix_appraisal_notifications_digest", "kind", "emailed_at"),
     )

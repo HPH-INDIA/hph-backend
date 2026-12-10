@@ -10,6 +10,7 @@ from app.appraisals import access
 from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
+from app.appraisals.forms.models import CLOSED, SENT
 from app.appraisals.notifications import services as notifications
 from app.appraisals.notifications.models import FORM_CLOSED
 from app.appraisals.offshore import services as offshore
@@ -27,14 +28,14 @@ def close_form(user, form_id):
     """Close a sent form. Returns (the form's summary, the message)."""
     form = form_services.form_for(user, form_id, access.FORM_CLOSE_LEVEL)
     db.session.refresh(form, with_for_update=True)
-    if form.status == "closed":
+    if form.status == CLOSED:
         abort(409, message=ALREADY_CLOSED)
-    if form.status != "sent":
+    if form.status != SENT:
         abort(409, message=NOT_SENT)
     rows = AppraisalAssignment.query.filter(AppraisalAssignment.form_id == form.id)
     total = rows.count()
     finalised = rows.filter(AppraisalAssignment.status.in_(FINALISED_STATUSES)).count()
-    form.status = "closed"
+    form.status = CLOSED
     form.closed_at = form_services.india_now()
     form.closed_by_id = user.id
     events.record("form_closed", user, project=form.project_id, form=form,

@@ -5,9 +5,14 @@ Every column the spec's data model names is here from the start, so later work
 writes to them. Sections and questions carry a stable key generated in the
 browser; the draft is saved as one whole document and matched by key.
 """
+from app.appraisals.common import sql_in
 from app.extensions import db
 
-FORM_STATUSES = ("draft", "scheduled", "sent", "closed")
+DRAFT = "draft"
+SCHEDULED = "scheduled"
+SENT = "sent"
+CLOSED = "closed"
+FORM_STATUSES = (DRAFT, SCHEDULED, SENT, CLOSED)
 FORM_SOURCES = ("blank", "template", "copy")
 PERIOD_TYPES = ("quarterly", "half", "annual", "custom")
 WINDOW_MODES = ("days", "fixed")
@@ -19,17 +24,13 @@ DEFAULT_CHANGE_ROUND_LIMIT = 2
 DEFAULT_REMINDER_OFFSETS = (3, 1, 0)
 
 
-def _in(column, values):
-    return f"{column} IN ({', '.join(repr(value) for value in values)})"
-
-
 class AppraisalForm(db.Model):
     __tablename__ = "appraisal_forms"
     __table_args__ = (
-        db.CheckConstraint(_in("status", FORM_STATUSES), name="ck_appraisal_forms_status"),
-        db.CheckConstraint(_in("source", FORM_SOURCES), name="ck_appraisal_forms_source"),
-        db.CheckConstraint(f"period_type IS NULL OR {_in('period_type', PERIOD_TYPES)}", name="ck_appraisal_forms_period_type"),
-        db.CheckConstraint(f"window_mode IS NULL OR {_in('window_mode', WINDOW_MODES)}", name="ck_appraisal_forms_window_mode"),
+        db.CheckConstraint(sql_in("status", FORM_STATUSES), name="ck_appraisal_forms_status"),
+        db.CheckConstraint(sql_in("source", FORM_SOURCES), name="ck_appraisal_forms_source"),
+        db.CheckConstraint(f"period_type IS NULL OR {sql_in('period_type', PERIOD_TYPES)}", name="ck_appraisal_forms_period_type"),
+        db.CheckConstraint(f"window_mode IS NULL OR {sql_in('window_mode', WINDOW_MODES)}", name="ck_appraisal_forms_window_mode"),
         db.CheckConstraint("version >= 1", name="ck_appraisal_forms_version"),
         db.CheckConstraint("window_days IS NULL OR window_days >= 1", name="ck_appraisal_forms_window_days"),
         db.CheckConstraint("fy_start_month BETWEEN 1 AND 12", name="ck_appraisal_forms_fy_start_month"),
@@ -47,7 +48,7 @@ class AppraisalForm(db.Model):
     version = db.Column(db.Integer, nullable=False, default=1, server_default="1")
     title = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    status = db.Column(db.String(16), nullable=False, default="draft", server_default="draft")
+    status = db.Column(db.String(16), nullable=False, default=DRAFT, server_default=DRAFT)
     source = db.Column(db.String(16), nullable=False, default="blank", server_default="blank")
     lead_review = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     period_type = db.Column(db.String(16), nullable=True)
@@ -107,8 +108,8 @@ class AppraisalFormQuestion(db.Model):
     __tablename__ = "appraisal_form_questions"
     __table_args__ = (
         db.UniqueConstraint("form_id", "key", name="uq_appraisal_form_questions_form_key"),
-        db.CheckConstraint(_in("type", QUESTION_TYPES), name="ck_appraisal_form_questions_type"),
-        db.CheckConstraint(_in("answered_by", ANSWERED_BY), name="ck_appraisal_form_questions_answered_by"),
+        db.CheckConstraint(sql_in("type", QUESTION_TYPES), name="ck_appraisal_form_questions_type"),
+        db.CheckConstraint(sql_in("answered_by", ANSWERED_BY), name="ck_appraisal_form_questions_answered_by"),
         db.CheckConstraint("weight >= 0", name="ck_appraisal_form_questions_weight"),
         db.CheckConstraint("position >= 0", name="ck_appraisal_form_questions_position"),
         db.Index("ix_appraisal_form_questions_section", "section_id", "position"),

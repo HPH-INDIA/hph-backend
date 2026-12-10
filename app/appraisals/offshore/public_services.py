@@ -33,6 +33,7 @@ from sqlalchemy import update
 
 from app.appraisals import rules
 from app.appraisals.answers import services as answers
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.answers.shapes import AnswerError, check_answer
@@ -104,14 +105,6 @@ def _refuse_if_ended(share, now):
         abort(409, message=ENDED[status], data={"state": status})
 
 
-def _india_iso(moment):
-    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
-
-
 def mask_email(email):
     """The first character, five dots, then the domain: p•••••@example.com."""
     local, _, domain = email.partition("@")
@@ -151,8 +144,8 @@ def _send_code(share, code):
 def _gate(share, now, code_sent):
     next_code = share.code_sent_at + CODE_SPACING if share.code_sent_at is not None else now
     return {"state": LOCKED if _locked(share, now) else VERIFY, "email": mask_email(share.reviewer_email),
-            "expiresAt": _india_iso(share.expires_at), "codeSent": code_sent, "nextCodeAt": _india_iso(next_code),
-            "lockedUntil": _india_iso(share.locked_until) if _locked(share, now) else None}
+            "expiresAt": india_iso(share.expires_at), "codeSent": code_sent, "nextCodeAt": india_iso(next_code),
+            "lockedUntil": india_iso(share.locked_until) if _locked(share, now) else None}
 
 
 def open_link(body):
@@ -193,7 +186,7 @@ def verify_code(body):
     now = form_services.india_now()
     _refuse_if_ended(share, now)
     if _locked(share, now):
-        abort(403, message=LOCKED_MESSAGE, data={"state": LOCKED, "lockedUntil": _india_iso(share.locked_until)})
+        abort(403, message=LOCKED_MESSAGE, data={"state": LOCKED, "lockedUntil": india_iso(share.locked_until)})
     code = body.get("code")
     if not isinstance(code, str) or not CODE_PATTERN.match(code):
         abort(422, message=CODE_FORMAT, data={"errors": {"code": [CODE_FORMAT]}})
@@ -206,9 +199,9 @@ def verify_code(body):
             share.locked_until = now + LOCK_FOR
             share.wrong_attempts = 0
             share.code_hash = share.code_expires_at = None
-            _record("offshore_link_locked", share, lockedUntil=_india_iso(share.locked_until))
+            _record("offshore_link_locked", share, lockedUntil=india_iso(share.locked_until))
             db.session.commit()
-            abort(403, message=LOCKED_MESSAGE, data={"state": LOCKED, "lockedUntil": _india_iso(share.locked_until)})
+            abort(403, message=LOCKED_MESSAGE, data={"state": LOCKED, "lockedUntil": india_iso(share.locked_until)})
         left = MAX_WRONG_CODES - share.wrong_attempts
         db.session.commit()
         message = f"That code is not right. You have {left} more {'try' if left == 1 else 'tries'}."
@@ -222,7 +215,7 @@ def verify_code(body):
     share.locked_until = None
     _record("offshore_code_verified", share)
     db.session.commit()
-    return {"secret": secret, "accessExpiresAt": _india_iso(share.access_expires_at)}, "Code confirmed."
+    return {"secret": secret, "accessExpiresAt": india_iso(share.access_expires_at)}, "Code confirmed."
 
 
 # ---- the access secret ---------------------------------------------------------------------
@@ -288,14 +281,14 @@ def shared_content(share):
             if question.key in values:
                 given[question.key] = _answer(question, values[question.key])
     content = {
-        "sharedBy": _name(share.shared_by),
+        "sharedBy": person_name(share.shared_by),
         "project": assignment.project.name,
-        "employee": _name(assignment.employee),
+        "employee": person_name(assignment.employee),
         "form": {"title": form.title,
                  "period": rules.period_label(form.period_type, form.period_start, form.period_end, form.fy_start_month)},
         "sections": sections,
         "answers": given,
-        "expiresAt": _india_iso(share.expires_at),
+        "expiresAt": india_iso(share.expires_at),
     }
     reviewer_questions = answers.questions_answered_by(form, answers.OFFSHORE)
     if reviewer_questions:

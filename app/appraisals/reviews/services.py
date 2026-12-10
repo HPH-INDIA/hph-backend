@@ -7,10 +7,11 @@ decided in ``access.py``. The clock is ``forms.services.india_now`` so tests can
 """
 from flask_smorest import abort
 
-from app.appraisals import access, rules
+from app.appraisals import access, assignment_view, rules
 from app.appraisals.answers import services as answers
 from app.appraisals.answers.shapes import AnswerError, check_answer
 from app.appraisals.assignments.models import FINALISED, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD, employee_change
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications import services as notifications
@@ -29,14 +30,6 @@ CHECKS_UNMET = "Complete the review before finalising."
 NOT_RATED = "This is not something you rate on this form."
 RATING_RANGE = f"Give a whole number from 1 to {rules.REVIEW_SCALE}."
 NOT_A_MANAGER_QUESTION = "This is not a question for the manager on this form."
-
-
-def _india_iso(value):
-    return value.astimezone(rules.INDIA).isoformat() if value is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
 
 
 # ---- what is rated -----------------------------------------------------------------------
@@ -144,9 +137,9 @@ def _serialize_manager_review(assignment, review, feedback, values, for_employee
         **fields,
         "feedback": [{"kind": point.kind, "text": point.text, "dueDate": point.due_date.isoformat() if point.due_date else None}
                      for point in feedback],
-        "savedAt": _india_iso(review.saved_at) if review else None,
-        "finalisedAt": _india_iso(assignment.finalised_at),
-        "finalisedBy": _name(db.session.get(User, assignment.finalised_by_id)) if assignment.finalised_by_id else None,
+        "savedAt": india_iso(review.saved_at) if review else None,
+        "finalisedAt": india_iso(assignment.finalised_at),
+        "finalisedBy": person_name(db.session.get(User, assignment.finalised_by_id)) if assignment.finalised_by_id else None,
     }
     if for_employee:
         # The employee sees ratings, comments, feedback and the overall rating; the score and the reason are not theirs.
@@ -173,7 +166,7 @@ def for_viewer(user, assignment, is_assignee):
             assignment, manager_values)
     employee = assignment.employee
     return _with_manager_block({
-        "employee": {"id": employee.id, "name": _name(employee), "empId": employee.emp_id, "role": assignment.role_title},
+        "employee": {"id": employee.id, "name": person_name(employee), "empId": employee.emp_id, "role": assignment.role_title},
         "employeeChange": employee_change(assignment, rules.india_date(form_services.india_now())),
         "canReview": (access.can_write_manager_review(user, assignment) and assignment.status in DRAFT_STATUSES
                       and not access.form_closed(assignment)),
@@ -266,7 +259,7 @@ def save_review(user, assignment_id, data):
     review.reviewer_id = user.id
     review.saved_at = now
     db.session.commit()
-    return {"savedAt": _india_iso(now)}
+    return {"savedAt": india_iso(now)}
 
 
 # ---- finalising ----------------------------------------------------------------------------
@@ -274,7 +267,6 @@ def save_review(user, assignment_id, data):
 def finalise(user, assignment_id):
     """Finalise when every check passes: the assignment locks, the finaliser, time and suggested score are stored,
     and an event records the overall rating. Returns (the manager's view, the employee's name)."""
-    from app.appraisals.mine import services as mine  # the assignment view lives there
     now = form_services.india_now()
     assignment = _locked_for_manager(user, assignment_id)
     if assignment.status not in DRAFT_STATUSES:
@@ -298,4 +290,4 @@ def finalise(user, assignment_id):
     offshore.revoke_unsubmitted(assignment, offshore.REVOKED_ON_FINALISE)
     db.session.commit()
     notifications.notify("appraisal_finalised", actor=user, assignment=assignment)
-    return mine.get_assignment(user, assignment.id), _name(assignment.employee)
+    return assignment_view.get_assignment(user, assignment.id), person_name(assignment.employee)

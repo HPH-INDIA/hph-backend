@@ -1,4 +1,5 @@
-"""My appraisals: the assignee's list, one assignment shaped for the caller, saving answers and submitting.
+"""My appraisals: the assignee's list, the assignment's own fields (the whole view, shaped for the caller, is
+``assignment_view.py``), saving answers and submitting.
 
 Access is decided in ``access.py``. The clock is ``forms.services.india_now`` so tests can move it.
 What the employee may see follows the spec's visibility table: the assignee always sees their own
@@ -7,20 +8,18 @@ answers; anyone else sees them only once submitted, and only the submitted versi
 from flask_smorest import abort
 
 from app.appraisals import access, rules
-from app.appraisals.admin_comments import services as admin_comments
 from app.appraisals.answers import services as answers
 from app.appraisals.answers.shapes import AnswerError, check_answer
 from app.appraisals.assignments.models import (CHANGES_REQUESTED, IN_PROGRESS, LEAD_REVIEWED, NOT_STARTED, RESUBMITTED, SUBMITTED,
                                                WITH_LEAD, AppraisalAssignment, is_overdue)
 from app.appraisals.changes import services as changes
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.files import services as file_services
 from app.appraisals.forms import services as form_services
 from app.appraisals.forms.models import AppraisalForm
 from app.appraisals.notifications import services as notifications
-from app.appraisals.offshore import services as offshore
 from app.appraisals.results import services as results
-from app.appraisals.reviews import services as reviews
 from app.extensions import db
 from app.users.models import User
 
@@ -41,21 +40,13 @@ def status_after_submit(assignment):
     return WITH_LEAD if lead_reviews.route_first_submission(assignment) else SUBMITTED
 
 
-def _india_iso(value):
-    return value.astimezone(rules.INDIA).isoformat() if value is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
-
-
-def _employee_status(assignment):
+def employee_status(assignment):
     return EMPLOYEE_STATUS.get(assignment.status, assignment.status)
 
 
 def _timing(assignment, now):
     days = rules.days_left(assignment.deadline, now)
-    return {"deadline": _india_iso(assignment.deadline), "daysLeft": days, "daysLeftLabel": rules.days_left_label(days),
+    return {"deadline": india_iso(assignment.deadline), "daysLeft": days, "daysLeftLabel": rules.days_left_label(days),
             "overdue": is_overdue(assignment.status, assignment.deadline, now)}
 
 
@@ -67,10 +58,10 @@ def _summary(assignment, now):
         "title": form.title,
         "period": rules.period_label(form.period_type, form.period_start, form.period_end, form.fy_start_month),
         "sentBy": _sender(form),
-        "sentAt": _india_iso(form.sent_at),
+        "sentAt": india_iso(form.sent_at),
         **_timing(assignment, now),
-        "status": _employee_status(assignment),
-        "submittedAt": _india_iso(assignment.latest_submitted_at),
+        "status": employee_status(assignment),
+        "submittedAt": india_iso(assignment.latest_submitted_at),
         **results.card_fields(assignment),
         # A closed form keeps each assignment's status; this flag says it is locked.
         "closed": access.form_closed(assignment),
@@ -78,7 +69,7 @@ def _summary(assignment, now):
 
 
 def _sender(form):
-    return _name(db.session.get(User, form.sent_by_id)) if form.sent_by_id else None
+    return person_name(db.session.get(User, form.sent_by_id)) if form.sent_by_id else None
 
 
 def list_mine(user, args):
@@ -117,7 +108,7 @@ def serialize_assignment(assignment, is_assignee, now):
     shown = {question.key for question in questions}
     return {
         **_summary(assignment, now),
-        "status": _employee_status(assignment) if is_assignee else assignment.status,
+        "status": employee_status(assignment) if is_assignee else assignment.status,
         "form": {"id": form.id, "title": form.title, "description": form.description,
                  "period": rules.period_label(form.period_type, form.period_start, form.period_end, form.fy_start_month)},
         "sections": [{
@@ -125,30 +116,11 @@ def serialize_assignment(assignment, is_assignee, now):
             "questions": [form_services.serialize_question(question) for question in section.questions if question.key in shown],
         } for section in form.sections],
         "answers": values,
-        "savedAt": _india_iso(saved_at),
+        "savedAt": india_iso(saved_at),
         "answerVersion": assignment.answer_version,
         "canEdit": can_edit,
         "openQuestions": [question.key for question in _open_questions(assignment, questions)] if can_edit else [],
     }
-
-
-def get_assignment(user, assignment_id):
-    assignment, is_assignee = access.assignment_access(user, assignment_id, allow_lead=True)
-    if access.reads_as_lead(user, assignment):
-        # The lead's view is complete here; nothing added for other viewers below may reach a lead.
-        # The result card's fields (finalisation, overall rating, acknowledgement) are not part of a lead's view.
-        from app.appraisals.leads import services as lead_reviews
-        view = serialize_assignment(assignment, False, form_services.india_now())
-        for key in results.card_fields(assignment):
-            view.pop(key, None)
-        return {**view, **lead_reviews.for_lead(assignment)}
-    from app.appraisals.leads import services as lead_reviews
-    return {**serialize_assignment(assignment, is_assignee, form_services.india_now()),
-            **reviews.for_viewer(user, assignment, is_assignee), **lead_reviews.for_manager(user, assignment, is_assignee),
-            **changes.for_viewer(user, assignment, is_assignee),
-            **offshore.for_viewer(user, assignment, is_assignee),
-            **admin_comments.for_viewer(user, assignment, is_assignee),
-            **results.for_caller(user, assignment, is_assignee)}
 
 
 def _writable(user, assignment_id, now):
@@ -208,7 +180,7 @@ def save_answers(user, assignment_id, incoming):
         answers.save_draft(assignment, accepted, now)
         mark_started(user, assignment)
     db.session.commit()
-    return {"savedAt": _india_iso(now), "status": _employee_status(assignment)}
+    return {"savedAt": india_iso(now), "status": employee_status(assignment)}
 
 
 def submit(user, assignment_id):
@@ -235,5 +207,5 @@ def submit(user, assignment_id):
                       details={"version": assignment.answer_version, "status": assignment.status})
     db.session.commit()
     notifications.notify("answers_resubmitted" if resubmitting else "answers_submitted", actor=user, assignment=assignment)
-    told = f"Your lead, {_name(assignment.lead)}," if assignment.status == WITH_LEAD and assignment.lead else "Your manager"
+    told = f"Your lead, {person_name(assignment.lead)}," if assignment.status == WITH_LEAD and assignment.lead else "Your manager"
     return serialize_assignment(assignment, True, now), f"Submitted. {told} has been notified."

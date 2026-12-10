@@ -19,6 +19,7 @@ from sqlalchemy import func
 from app.appraisals import access, rules
 from app.appraisals.answers import services as answers
 from app.appraisals.assignments.models import FINALISED_STATUSES, NOT_SUBMITTED_STATUSES
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.offshore.models import (EXPIRED, EXPIRY_DAYS, LIVE_STATUSES, REVOKED_BY_SENDER, REVOKED_ON_CLOSE,  # noqa: F401
@@ -68,13 +69,6 @@ def review_link(token):
 
 # ---- helpers -----------------------------------------------------------------------------
 
-def _india_iso(moment):
-    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
-
 
 def _day(moment):
     day = rules.india_date(moment)
@@ -110,9 +104,9 @@ def serialize_share(share, user, now, can_manage=None):
                                  for question, _ in answers.visible_and_required(questions, given)]
     return {
         "id": share.id, "name": share.reviewer_name, "email": share.reviewer_email, "sections": list(share.sections or []),
-        "sentAt": _india_iso(share.sent_at), "expiresAt": _india_iso(share.expires_at), "status": status,
-        "openedAt": _india_iso(share.opened_at), "submittedAt": _india_iso(share.submitted_at),
-        "revokedAt": _india_iso(share.revoked_at), "sharedBy": _name(share.shared_by),
+        "sentAt": india_iso(share.sent_at), "expiresAt": india_iso(share.expires_at), "status": status,
+        "openedAt": india_iso(share.opened_at), "submittedAt": india_iso(share.submitted_at),
+        "revokedAt": india_iso(share.revoked_at), "sharedBy": person_name(share.shared_by),
         "canResend": can_manage and status in LIVE_STATUSES, "canRevoke": can_manage and status in LIVE_STATUSES,
         "review": review,
     }
@@ -120,7 +114,7 @@ def serialize_share(share, user, now, can_manage=None):
 
 def _send_link(share, token, sender):
     """Email the reviewer their link: who asked, the link and when it expires. No appraisal content."""
-    context = {"reviewer_name": share.reviewer_name, "sender_name": _name(sender) or "Your contact",
+    context = {"reviewer_name": share.reviewer_name, "sender_name": person_name(sender) or "Your contact",
                "expires": _day(share.expires_at), "link": review_link(token)}
     send_email_task.delay(
         recipient=share.reviewer_email,
@@ -221,7 +215,7 @@ def create_share(user, assignment_id, data):
     db.session.flush()
     events.record("offshore_shared", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
                   details={"shareId": share.id, "reviewerName": name, "reviewerEmail": email, "sections": sections,
-                           "expiresAt": _india_iso(share.expires_at)})
+                           "expiresAt": india_iso(share.expires_at)})
     db.session.commit()
     _send_link(share, token, user)
     return ({"share": serialize_share(share, user, now, True), "link": review_link(token)}, f"Link sent to {name}.")
