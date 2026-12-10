@@ -1,0 +1,11 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+These appraisals were submitted since your last summary and are waiting for your review:
+{% for row in rows %}
+- {{ row.name }}{% if row.emp_id %} ({{ row.emp_id }}){% endif %}, {{ row.form_title }}: {{ row.link }}{% endfor %}
+
+Open appraisals: {{ link }}
+
+You get this summary at 09:00 India time on days with new submissions.

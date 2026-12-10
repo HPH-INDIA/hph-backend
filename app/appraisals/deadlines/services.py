@@ -147,14 +147,15 @@ def _portal_link(assignment):
     return f"{parts.scheme}://{parts.netloc}/appraisals/my/{assignment.id}"
 
 
-def send_reminder(assignment, *, actor=None, trigger="manager"):
+def send_reminder(assignment, *, actor=None, trigger="manager", details=None):
     """Email one assignee a reminder (a link to the portal and the due date, no appraisal content) through the
-    mail task and record a ``reminder_sent`` event. `actor` is the user who asked, or None for a scheduled job.
-    The caller checks the assignee may still act (``can_remind``) and commits."""
+    mail task and record a ``reminder_sent`` event. `actor` is the user who asked, or None for a scheduled job, which
+    adds what it needs to tell its reminders apart in `details`. The caller checks the assignee may still act
+    (``can_remind``) and commits."""
     employee = assignment.employee
     context = {"first_name": employee.first_name, "due": _when(assignment.deadline), "link": _portal_link(assignment)}
     events.record("reminder_sent", actor, project=assignment.project_id, form=assignment.form_id,
-                  assignment=assignment, details={"trigger": trigger})
+                  assignment=assignment, details={"trigger": trigger, **(details or {})})
     send_email_task.delay(
         recipient=employee.email,
         subject=f"Reminder: your appraisal is due {_day(assignment.deadline)}",
