@@ -15,6 +15,8 @@ from app.appraisals.assignments.models import AppraisalAssignment
 from app.appraisals.context.models import ProjectGrant
 from app.appraisals.events.models import AppraisalEvent
 from app.appraisals.forms import services as form_services
+from app.appraisals.offshore.models import AppraisalOffshoreShare
+from app.appraisals.reviews.models import AppraisalReview
 from app.encryption.passwords import hash_password
 from app.extensions import db
 from app.roles.models import Role, RoleType
@@ -30,6 +32,8 @@ PDF = b"%PDF-1.7\n" + b"synthetic evidence\n" * 20
 # Everyone the table is checked for. The manager runs last, so a call that changes state (finalising) is refused to
 # everyone else before the manager makes it.
 CALLERS = ("no_grant", "read", "write", "create", "super_admin", "other_manager", "manager")
+# Callers a row may add in front of those: the submitted appraisal's lead and its employee.
+LEAD_AND_EMPLOYEE = ("lead", "employee")
 VIEWERS = {"manager", "read", "write", "create", "super_admin"}
 BUILDERS = {"manager", "create"}
 MANAGER = {"manager"}
@@ -101,6 +105,10 @@ def scene(app, people):
     file_ref = body["data"]["file"]
     assert employee.patch(url(submitted, "/answers"), {"answers": {**ANSWERS, "q_file": [file_ref]}})[0] == 200
     assert employee.post(url(submitted, "/submit"), {})[0] == 200
+    # The lead is recorded on the submitted appraisal, as if they had reviewed it, so they are its lead in every sense.
+    db.session.get(AppraisalAssignment, submitted).lead_id = users["lead"].id
+    db.session.commit()
+    users["employee"] = users["coder_a"]
     return {"world": world, "manager": manager, "form": form, "submitted": submitted, "pending": pending, "file": file_ref["id"]}
 
 
@@ -147,7 +155,23 @@ def _finalise(scene, client):
     return client.post(url(scene["submitted"], "/finalise"), {})
 
 
-Row = namedtuple("Row", "call allowed ok")
+def _request_changes(scene, client):
+    return client.post(url(scene["submitted"], "/changes"), {"questions": ["q_best"], "message": "Add numbers.", "dueDate": "2026-12-12"})
+
+
+def _share(scene, client):
+    return client.post(url(scene["submitted"], "/offshore-shares"), {
+        "name": "Priya Menon", "email": "priya.menon@example.com", "sections": [scene["form"]["sections"][0]["key"]], "expiresInDays": 7})
+
+
+def _fresh_share(scene):
+    status, body = _share(scene, scene["manager"])
+    assert status == 201, body
+    return body["data"]["share"]["id"]
+
+
+# `also`: callers checked before the usual ones (who must be refused unless listed in `allowed`).
+Row = namedtuple("Row", "call allowed ok also", defaults=((),))
 
 MATRIX = {
     "list forms": Row(lambda s, c: c.get(f"/api/appraisals/projects/{_project(s)}/forms"), VIEWERS, 200),
@@ -176,6 +200,13 @@ MATRIX = {
                              MANAGER, 200),
     "remind": Row(lambda s, c: c.post(f"/api/appraisals/forms/{s['form']['id']}/reminders", {}), MANAGER, 200),
     "download a file": Row(lambda s, c: c.get(f"/api/appraisals/files/{s['file']}"), VIEWERS, 200),
+    "request changes": Row(_request_changes, MANAGER, 200, LEAD_AND_EMPLOYEE),
+    "share with an offshore reviewer": Row(_share, BUILDERS, 201, LEAD_AND_EMPLOYEE),
+    "resend an offshore link": Row(lambda s, c: c.post(f"/api/appraisals/offshore-shares/{_fresh_share(s)}/resend", {}),
+                                   BUILDERS, 200, LEAD_AND_EMPLOYEE),
+    "revoke an offshore link": Row(lambda s, c: c.post(f"/api/appraisals/offshore-shares/{_fresh_share(s)}/revoke", {}),
+                                   BUILDERS, 200, LEAD_AND_EMPLOYEE),
+    "list offshore shares": Row(lambda s, c: c.get(url(s["submitted"], "/offshore-shares")), VIEWERS, 200, LEAD_AND_EMPLOYEE),
     "add an admin comment": Row(lambda s, c: c.post(url(s["submitted"], "/admin-comments"), {"text": "Checked with QA."}),
                                 COMMENTERS, 201),
     "project sheet": Row(lambda s, c: c.get(f"/api/appraisals/forms/{s['form']['id']}/sheet"), VIEWERS, 200),
@@ -193,10 +224,11 @@ MATRIX = {
 def test_each_caller_is_allowed_or_refused_exactly_as_the_access_table_says(app, scene, call):
     row = MATRIX[call]
     outcomes = {}
-    for name in CALLERS:
+    callers = (*row.also, *CALLERS)
+    for name in callers:
         status, body = row.call(scene, login(app, scene["world"], name))
         outcomes[name] = status
-    assert outcomes == {name: row.ok if name in row.allowed else 403 for name in CALLERS}
+    assert outcomes == {name: row.ok if name in row.allowed else 403 for name in callers}
 
 
 # ---- admin comments ----------------------------------------------------------------------------------------------------
@@ -303,3 +335,48 @@ def test_an_admin_with_grants_on_two_projects_works_in_each_and_nowhere_else(app
     assert levels == {world["project"].id: "read", world["other"].id: "create"}
     assert reader.post(f"/api/appraisals/projects/{world['other'].id}/forms", {})[0] == 201
     assert reader.post(f"/api/appraisals/projects/{world['project'].id}/forms", {})[0] == 403
+
+
+def test_with_read_an_admin_sees_the_leads_review_offshore_reviews_history_and_admin_comments_all_read_only(app, scene):
+    world = scene["world"]
+    submitted = scene["submitted"]
+    # The lead has sent their review, a reviewer has submitted theirs and a Write admin has commented.
+    assignment = db.session.get(AppraisalAssignment, submitted)
+    assignment.status = "lead_reviewed"
+    db.session.add(AppraisalReview(assignment_id=submitted, kind="lead", reviewer_id=world["users"]["lead"].id,
+                                   ratings={"q_rate": 4}, comments={"q_rate": "Lead's note on quality"},
+                                   summary="Lead's summary", sent_at=SENT, saved_at=SENT))
+    share_id = _fresh_share(scene)
+    share = db.session.get(AppraisalOffshoreShare, share_id)
+    share.submitted_at, share.rating, share.strengths = SENT, 4, "Careful audits"
+    db.session.commit()
+    assert comment(login(app, world, "write"), submitted, "Checked with QA.")[0] == 201
+
+    reader = login(app, world, "read")
+    status, body = reader.get(url(submitted))
+    assert status == 200, body
+    data = body["data"]
+    assert data["lead"]["status"] == "sent"
+    assert (data["lead"]["ratings"], data["lead"]["comments"], data["lead"]["summary"]) == (
+        {"q_rate": 4}, {"q_rate": "Lead's note on quality"}, "Lead's summary")
+    assert data["canSeeOffshoreReviews"] is True
+    assert [item["text"] for item in data["adminComments"]["items"]] == ["Checked with QA."]
+    assert (data["canReview"], data["canRequestChanges"], data["canSkipLead"], data["adminComments"]["canComment"]) == (
+        False, False, False, False)
+
+    status, body = reader.get(url(submitted, "/offshore-shares"))
+    assert status == 200, body
+    (listed,) = body["data"]["items"]
+    assert listed["review"]["strengths"] == "Careful audits"
+    assert (body["data"]["canShare"], body["data"]["canManage"], listed["canResend"], listed["canRevoke"]) == (False, False, False, False)
+
+    status, body = reader.get(url(submitted, "/history"))
+    assert status == 200, body
+    actions = [item["action"] for item in body["data"]["items"]]
+    assert {"admin_comment_added", "offshore_shared", "answers_submitted"} <= set(actions)
+
+    # Read-only: every write is refused.
+    assert comment(reader, submitted)[0] == 403
+    assert _share(scene, reader)[0] == 403
+    assert _request_changes(scene, reader)[0] == 403
+    assert reader.patch(url(submitted, "/review"), {"ratings": {"q_rate": 2}})[0] == 403

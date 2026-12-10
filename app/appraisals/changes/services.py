@@ -68,7 +68,7 @@ def status_after_resubmit(assignment):
 def blocked_reason(assignment):
     """Why changes cannot be requested on `assignment` now, or None when they can. The form's status is checked
     with the assignment's."""
-    if assignment.form.status == "closed":
+    if access.form_closed(assignment):
         return FORM_CLOSED
     if assignment.status == WITH_LEAD:
         return STILL_WITH_LEAD

@@ -8,8 +8,10 @@ from app.appraisals.assignments.models import AppraisalAssignment
 from app.appraisals.context.models import ProjectGrant
 from app.appraisals.events.models import AppraisalEvent
 from app.appraisals.forms import services as form_services
+from app.appraisals.offshore.models import AppraisalOffshoreShare
 from app.extensions import db
 from tests.test_appraisals_assign_send import create_form, login, send, world  # noqa: F401  (world is a fixture)
+from tests.test_appraisals_offshore_review import REVIEW as OFFSHORE_REVIEW, call, open_link, verify
 
 INDIA = dt.timezone(dt.timedelta(hours=5, minutes=30))
 SENT = dt.datetime(2026, 12, 8, 10, 0, tzinfo=INDIA)
@@ -183,3 +185,162 @@ def test_a_finalised_appraisal_still_shows_its_result_to_the_employee_after_clos
     data = view(login(app, world, "coder_a"), sent["ids"]["coder_a"])
     assert (data["status"], data["closed"]) == ("finalised", True)
     assert data["review"]["overallRating"] == 4
+
+
+# ---- every other write on a closed form ------------------------------------------------------------------
+
+REVIEWER = {"name": "Priya Menon", "email": "priya.menon@example.com"}
+
+
+@pytest.fixture
+def cycle(app, world, sent):  # noqa: F811
+    """A second sent form with lead review on, part-way through every step: coder_a with the lead (it reports to
+    them), coder_b submitted and shared with two reviewers (one link live, one review submitted), qc with changes
+    requested, coder_late finalised. A Write admin is on the project."""
+    users = world["users"]
+    users["coder_a"].reports_to_id = users["lead"].id
+    db.session.add(ProjectGrant(project_id=world["project"].id, admin_id=users["admin"].id, level="write"))
+    db.session.commit()
+    manager = sent["manager"]
+    form = create_form(manager, world["project"])
+    status, body = manager._write("put", f"/api/appraisals/forms/{form['id']}", {
+        "title": "Lead-reviewed quarter", "description": None, "leadReview": True,
+        "sections": [{"key": form["sections"][0]["key"], "title": "Your quarter", "questions": QUESTIONS}]})
+    assert status == 200, body
+    names = ("coder_a", "coder_b", "qc", "coder_late")
+    status, body = send(manager, form, [users[name] for name in names])
+    assert status == 200, body
+    rows = {row.employee_id: row.id for row in AppraisalAssignment.query.filter_by(form_id=form["id"])}
+    ids = {name: rows[users[name].id] for name in names}
+    for name in names:
+        employee = login(app, world, name)
+        assert employee.patch(url(ids[name], "/answers"), {"answers": {"q_rate": {"value": 4}}})[0] == 200
+        assert employee.post(url(ids[name], "/submit"), {})[0] == 200
+    status, body = manager.post(url(ids["qc"], "/changes"), {
+        "questions": ["q_rate"], "message": "Say more about your quality.", "dueDate": "2026-12-12"})
+    assert status == 200, body
+    assert manager.patch(url(ids["coder_late"], "/review"), REVIEW)[0] == 200
+    assert manager.post(url(ids["coder_late"], "/finalise"), {})[0] == 200
+    shares = {}
+    for key, reviewer in (("live", REVIEWER), ("done", {"name": "Arun Iyer", "email": "arun.iyer@example.com"})):
+        status, body = manager.post(url(ids["coder_b"], "/offshore-shares"), {
+            **reviewer, "sections": [form["sections"][0]["key"]], "expiresInDays": 7})
+        assert status == 201, body
+        shares[key] = {"id": body["data"]["share"]["id"], "token": body["data"]["link"].rsplit("/review/", 1)[1]}
+    done = db.session.get(AppraisalOffshoreShare, shares["done"]["id"])
+    done.submitted_at, done.rating, done.strengths = SENT, 4, "Careful audits"
+    db.session.commit()
+    statuses = {name: db.session.get(AppraisalAssignment, ids[name]).status for name in names}
+    assert statuses == {"coder_a": "with_lead", "coder_b": "submitted", "qc": "changes_requested", "coder_late": "finalised"}
+    return {"form": form, "ids": ids, "manager": manager, "shares": shares}
+
+
+def close_cycle(cycle):
+    status, body = close(cycle["manager"], cycle["form"]["id"])
+    assert status == 200, body
+
+
+def test_changes_cannot_be_requested_or_resubmitted_once_the_form_is_closed(app, world, cycle):
+    close_cycle(cycle)
+    status, body = cycle["manager"].post(url(cycle["ids"]["coder_b"], "/changes"), {
+        "questions": ["q_rate"], "message": "Say more.", "dueDate": "2026-12-12"})
+    assert (status, body["message"]) == (409, "This form is closed, so changes can't be requested.")
+    employee = login(app, world, "qc")
+    status, body = employee.patch(url(cycle["ids"]["qc"], "/answers"), {"answers": {"q_rate": {"value": 5}}})
+    assert (status, body["message"]) == (409, CLOSED)
+    status, body = employee.post(url(cycle["ids"]["qc"], "/submit"), {})
+    assert (status, body["message"]) == (409, CLOSED)
+    assert db.session.get(AppraisalAssignment, cycle["ids"]["qc"]).status == "changes_requested"
+
+
+def test_the_lead_cannot_save_or_send_their_review_once_the_form_is_closed(app, world, cycle):
+    close_cycle(cycle)
+    lead = login(app, world, "lead")
+    status, body = lead.patch(url(cycle["ids"]["coder_a"], "/review"), {"ratings": {"q_rate": 4}})
+    assert (status, body["message"]) == (409, CLOSED)
+    status, body = lead.post(url(cycle["ids"]["coder_a"], "/lead-review/send"), {})
+    assert (status, body["message"]) == (409, CLOSED)
+    assert db.session.get(AppraisalAssignment, cycle["ids"]["coder_a"]).status == "with_lead"
+
+
+def test_the_manager_cannot_skip_the_lead_review_once_the_form_is_closed(app, world, cycle):
+    close_cycle(cycle)
+    status, body = cycle["manager"].post(url(cycle["ids"]["coder_a"], "/lead-review/skip"), {"reason": "Lead on leave"})
+    assert (status, body["message"]) == (409, CLOSED)
+    assert db.session.get(AppraisalAssignment, cycle["ids"]["coder_a"]).status == "with_lead"
+
+
+def test_an_admin_cannot_add_a_comment_once_the_form_is_closed(app, world, cycle):
+    close_cycle(cycle)
+    status, body = login(app, world, "admin").post(url(cycle["ids"]["coder_b"], "/admin-comments"), {"text": "Checked."})
+    assert (status, body["message"]) == (409, CLOSED)
+
+
+def test_no_offshore_link_can_be_shared_or_resent_once_the_form_is_closed(app, world, cycle):
+    close_cycle(cycle)
+    status, body = cycle["manager"].post(url(cycle["ids"]["coder_b"], "/offshore-shares"), {
+        **REVIEWER, "sections": [cycle["form"]["sections"][0]["key"]], "expiresInDays": 7})
+    assert (status, body["message"]) == (409, CLOSED)
+    status, body = cycle["manager"].post(f"/api/appraisals/offshore-shares/{cycle['shares']['live']['id']}/resend", {})
+    assert (status, body["message"]) == (409, CLOSED)
+
+
+def test_closing_revokes_every_unsubmitted_share_as_closed_by_the_system(app, world, cycle):
+    close_cycle(cycle)
+    db.session.expire_all()
+    live = db.session.get(AppraisalOffshoreShare, cycle["shares"]["live"]["id"])
+    done = db.session.get(AppraisalOffshoreShare, cycle["shares"]["done"]["id"])
+    assert live.revoked_at is not None and live.revoked_reason == "form_closed"
+    assert done.revoked_at is None and done.submitted_at is not None
+    (event,) = AppraisalEvent.query.filter_by(assignment_id=cycle["ids"]["coder_b"], action="offshore_revoked").all()
+    assert (event.actor_id, event.actor_kind) == (None, "system")
+    assert event.details == {"shareId": live.id, "reviewerName": REVIEWER["name"], "reviewerEmail": REVIEWER["email"],
+                             "reason": "form_closed"}
+    status, body = cycle["manager"].get(url(cycle["ids"]["coder_b"], "/offshore-shares"))
+    assert status == 200, body
+    assert {item["id"]: item["status"] for item in body["data"]["items"]} == {live.id: "revoked", done.id: "submitted"}
+
+
+def test_the_reviewer_cannot_submit_on_a_closed_form_because_the_link_was_revoked(app, world, cycle):
+    token = cycle["shares"]["live"]["token"]
+    _, _, code = open_link(app, token)
+    status, body = verify(app, token, code)
+    assert status == 200, body
+    secret = body["data"]["secret"]
+    close_cycle(cycle)
+    status, body = call(app, "submit", {"token": token, "secret": secret, **OFFSHORE_REVIEW})
+    assert (status, body["data"]) == (409, {"state": "revoked"})
+    db.session.expire_all()
+    assert db.session.get(AppraisalOffshoreShare, cycle["shares"]["live"]["id"]).submitted_at is None
+
+
+def test_a_finalised_appraisal_can_still_be_acknowledged_after_closing(app, world, cycle):
+    close_cycle(cycle)
+    employee = login(app, world, "coder_late")
+    assert view(employee, cycle["ids"]["coder_late"])["canAcknowledge"] is True
+    status, body = employee.post(url(cycle["ids"]["coder_late"], "/acknowledge"), {"comment": "Thanks."})
+    assert status == 200, body
+    assert db.session.get(AppraisalAssignment, cycle["ids"]["coder_late"]).status == "acknowledged"
+
+
+def test_the_history_shows_the_close_and_the_links_it_revoked(app, world, cycle):
+    close_cycle(cycle)
+    status, body = cycle["manager"].get(url(cycle["ids"]["coder_b"], "/history"))
+    assert status == 200, body
+    newest = body["data"]["items"][:2]
+    assert {item["action"] for item in newest} == {"form_closed", "offshore_revoked"}
+    closed = next(item for item in newest if item["action"] == "form_closed")
+    assert closed["details"] == {"finalised": 1, "locked": 3, "total": 4}
+    revoked = next(item for item in newest if item["action"] == "offshore_revoked")
+    assert revoked["actor"]["kind"] == "system" and revoked["details"]["reason"] == "form_closed"
+
+
+def test_a_closed_form_offers_none_of_the_refused_actions(app, world, cycle):
+    close_cycle(cycle)
+    with_lead = view(cycle["manager"], cycle["ids"]["coder_a"])
+    assert (with_lead["canSkipLead"], with_lead["canRequestChanges"], with_lead["canReview"]) == (False, False, False)
+    status, body = cycle["manager"].get(url(cycle["ids"]["coder_b"], "/offshore-shares"))
+    assert status == 200, body
+    assert body["data"]["canShare"] is False
+    assert not any(item["canResend"] or item["canRevoke"] for item in body["data"]["items"])
+    assert view(login(app, world, "admin"), cycle["ids"]["coder_b"])["adminComments"]["canComment"] is False
