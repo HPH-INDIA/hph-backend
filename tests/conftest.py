@@ -36,6 +36,22 @@ from app.users.models import Project, User
 # seed migrations (via migrate_upgrade() below) and are never touched by a
 # test, so they're set up once per session rather than per test.
 _COHORT_MODULE_TABLES_FK_ORDER = (
+    # Appraisals.
+    "appraisal_events",
+    "appraisal_notifications",
+    "appraisal_project_grants",
+    "appraisal_offshore_answers",
+    "appraisal_offshore_shares",
+    "appraisal_admin_comments",
+    "appraisal_feedback_points",
+    "appraisal_reviews",
+    "appraisal_change_requests",
+    "appraisal_files",
+    "appraisal_answers",
+    "appraisal_assignments",
+    "appraisal_form_questions",
+    "appraisal_form_sections",
+    "appraisal_forms",
     # IT tickets / practices: links and audit first, then tickets, then practices.
     "manual_record_tickets",
     "it_ticket_events",
@@ -115,6 +131,8 @@ def _clean_cohorts_tables(app):
         yield
         for table in _COHORT_MODULE_TABLES_FK_ORDER:
             db.session.execute(text(f"DELETE FROM {table}"))
+        # Appraisal templates made by tests; the shared one seeded by the migration (no creator) stays.
+        db.session.execute(text("DELETE FROM appraisal_templates WHERE created_by_id IS NOT NULL"))
         from app.storage_imports.models import StorageImportSlot
         db.session.add_all([StorageImportSlot(kind="kairon"), StorageImportSlot(kind="manual")])
         db.session.execute(text("DELETE FROM stage_target_rules"))

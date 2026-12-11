@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+Your manager has finalised your appraisal. You can now see your result in the portal.
+
+See your result: {{ link }}
+
+For your privacy, appraisal details are only shown in the portal.

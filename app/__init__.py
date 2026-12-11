@@ -68,6 +68,7 @@ def create_app():
     from app.storage_imports import models as storage_import_models  # noqa: F401
     from app.practices import models as practices_models  # noqa: F401
     from app.it_tickets import models as it_tickets_models  # noqa: F401
+    from app.appraisals import models as appraisals_models  # noqa: F401
 
     # blueprints (flask-smorest Blueprints; each declares its own url_prefix)
     from app.roles import bp as roles_bp
@@ -107,6 +108,8 @@ def create_app():
     api.register_blueprint(practices_bp)
     from app.it_tickets import bp as it_tickets_bp
     api.register_blueprint(it_tickets_bp)
+    from app.appraisals import bp as appraisals_bp
+    api.register_blueprint(appraisals_bp)
 
     # Hook order is load-bearing: §4b's payload-decryption hook must run
     # BEFORE load_session, so the body is already plaintext by the time
@@ -148,6 +151,8 @@ def create_app():
     from app.storage_imports.commands import process_file_imports, setup_import_storage
     app.cli.add_command(process_file_imports)
     app.cli.add_command(setup_import_storage)
+    from app.appraisals.jobs.commands import appraisals_cli
+    app.cli.add_command(appraisals_cli)
 
     # Catches every error that raises via flask_smorest.abort() (our own
     # explicit aborts, and flask-smorest/webargs' own validation-error abort)

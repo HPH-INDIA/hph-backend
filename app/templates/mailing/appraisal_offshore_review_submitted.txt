@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+{{ reviewer }} has submitted an offshore review of {{ employee }}'s appraisal.
+
+Open the appraisal: {{ link }}
+
+For your privacy, appraisal details are only shown in the portal.

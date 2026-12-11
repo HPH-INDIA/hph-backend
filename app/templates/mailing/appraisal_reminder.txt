@@ -1,0 +1,9 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+This is a reminder that you have an appraisal to complete in the portal. It is due by {{ due }} (India time).
+
+Open your appraisal: {{ link }}
+
+Once you submit, you will not get more reminders for this appraisal.

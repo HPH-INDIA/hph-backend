@@ -1,0 +1,11 @@
+Vitalyse Health
+
+Hi {{ first_name }},
+
+The deadline for {{ form_title }} passed on {{ day }}. These people did not submit:
+{% for person in people %}
+- {{ person.name }}{% if person.emp_id %} ({{ person.emp_id }}){% endif %}{% endfor %}
+
+You can extend their deadline or send them a reminder from the form's responses in the portal.
+
+Open the responses: {{ link }}

@@ -10,7 +10,12 @@ class StorageUnavailable(RuntimeError):
     pass
 
 
-def _request(method, path, payload=None, *, missing_ok=False, binary=False):
+def configured():
+    """True when the server has storage credentials; without them nothing can be stored."""
+    return bool(current_app.config["SUPABASE_URL"] and current_app.config["SUPABASE_STORAGE_SECRET_KEY"])
+
+
+def _request(method, path, payload=None, *, missing_ok=False, binary=False, raw=None):
     origin = current_app.config["SUPABASE_URL"].rstrip("/")
     secret = current_app.config["SUPABASE_STORAGE_SECRET_KEY"]
     if not origin or not secret:
@@ -20,6 +25,11 @@ def _request(method, path, payload=None, *, missing_ok=False, binary=False):
     if payload is not None:
         headers["Content-Type"] = "application/json"
         body = json.dumps(payload).encode()
+    if raw is not None:
+        # The bucket accepts octet-stream only; the real content type is kept by the caller.
+        headers["Content-Type"] = "application/octet-stream"
+        headers["x-upsert"] = "false"
+        body = raw
     try:
         with urlopen(Request(origin + "/storage/v1" + path, data=body, headers=headers, method=method), timeout=30) as response:
             limit = current_app.config["IMPORT_MAX_FILE_BYTES"]
@@ -65,6 +75,11 @@ def sign_upload(path):
     if urlsplit(url).netloc != urlsplit(origin).netloc:
         raise StorageUnavailable("Unexpected signed upload URL origin.")
     return url
+
+
+def upload(path, data):
+    """Store `data` (bytes) at `path` in the private bucket, server-side; refuses to overwrite an existing object."""
+    _request("POST", "/object/" + _path(path), raw=bytes(data))
 
 
 def exists(path):
