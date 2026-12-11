@@ -362,7 +362,32 @@ def test_nobody_but_a_super_admin_changes_a_shared_template(app, world):
     assert status == 403, body
     assert login(app, world, "other_manager").delete(f"/api/appraisals/templates/{template['id']}")[0] == 403
     assert client.delete(f"/api/appraisals/templates/{seeded(client, world['coding'])['id']}")[0] == 403
-    assert login(app, world, "super_admin").delete(f"/api/appraisals/templates/{template['id']}")[0] == 200
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_super_admin_shares_and_reads_templates_but_cannot_delete_one(app, world, shared):
+    client = login(app, world, "manager")
+    template = save_as_template(client, built_form(client, world["coding"]))[1]["data"]
+    admin = login(app, world, "super_admin")
+    if shared:
+        share(admin, template)
+    listed = admin.get(templates_url(world["coding"]))[1]["data"]["items"]
+    assert all(row["canDelete"] is False for row in listed)
+    assert next(row for row in listed if row["id"] == template["id"])["canShare"] is True
+    status, body = admin.delete(f"/api/appraisals/templates/{template['id']}")
+    assert status == 403, body
+    assert admin.delete(f"/api/appraisals/templates/{seeded(admin, world['coding'])['id']}")[0] == 403
+    assert template["id"] in [row["id"] for row in client.get(templates_url(world["coding"]))[1]["data"]["items"]]
+
+
+def test_an_admin_with_create_deletes_their_projects_unshared_template(app, world):
+    from app.appraisals.context.models import ProjectGrant
+    db.session.add(ProjectGrant(project_id=world["coding"].id, admin_id=world["users"]["admin"].id, level="create"))
+    db.session.commit()
+    client = login(app, world, "manager")
+    template = save_as_template(client, built_form(client, world["coding"]))[1]["data"]
+    status, body = login(app, world, "admin").delete(f"/api/appraisals/templates/{template['id']}")
+    assert status == 200, body
 
 
 def test_another_projects_manager_cannot_delete_a_private_template(app, world):

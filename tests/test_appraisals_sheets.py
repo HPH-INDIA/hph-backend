@@ -82,12 +82,13 @@ def test_the_sheet_has_one_row_per_employee_with_status_dates_scores_and_reviewe
         "submittedAt": "2026-12-08T10:00:00+05:30", "finalisedAt": "2026-12-08T10:00:00+05:30",
         # (4 + 3×2 + 4 + 3 + 4) ÷ 6 = 3.5
         "suggestedScore": 3.5, "overallRating": 4, "finalisedBy": _name(users["manager"]), "offshoreIn": 1,
+        "employeeChange": None,
     }
     assert pending == {
         "id": finalised["pending"], "name": _name(users["coder_b"]), "empId": users["coder_b"].emp_id,
         "role": world["roles"]["coder"].title, "lead": None, "status": "not_started", "displayStatus": "not_started",
         "submittedAt": None, "finalisedAt": None, "suggestedScore": None, "overallRating": None, "finalisedBy": None,
-        "offshoreIn": 0,
+        "offshoreIn": 0, "employeeChange": None,
     }
 
 

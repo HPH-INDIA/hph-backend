@@ -1,4 +1,5 @@
 """In-portal notices: one row per recipient per event, shown in the Appraisals section until read."""
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 # The kinds are the audit action that caused the notice.
@@ -11,13 +12,15 @@ LEAD_REVIEW_SENT = "lead_review_sent"
 ADMIN_COMMENT_ADDED = "admin_comment_added"
 OFFSHORE_REVIEW_SUBMITTED = "offshore_review_submitted"
 REMINDER = "reminder_sent"
+ACKNOWLEDGED = "appraisal_acknowledged"
 NOTICE_KINDS = (FORM_SENT, CHANGES_REQUESTED, FINALISED, SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT, ADMIN_COMMENT_ADDED,
-                OFFSHORE_REVIEW_SUBMITTED, REMINDER)
+                OFFSHORE_REVIEW_SUBMITTED, REMINDER, ACKNOWLEDGED)
 LEAD_REVIEW_SKIPPED = "lead_review_skipped"  # settles notices only; nobody is told
+FORM_CLOSED = "form_closed"  # settles notices only: nobody can act on a closed form's unfinished appraisals
 
 # The notices that ask their recipient to act, keyed by the action that does it: when that action happens on an
 # appraisal, by whatever route, the listed kinds on that appraisal are settled for every recipient. Kinds not listed as
-# settled anywhere (finalised, admin comment, offshore review) only inform, and leave the list when opened.
+# settled anywhere (finalised, admin comment, offshore review, acknowledged) only inform, and leave the list when opened.
 SETTLED_BY = {
     SUBMITTED: (FORM_SENT, REMINDER),
     RESUBMITTED: (CHANGES_REQUESTED, REMINDER),
@@ -25,6 +28,7 @@ SETTLED_BY = {
     LEAD_REVIEW_SKIPPED: (SUBMITTED,),
     CHANGES_REQUESTED: (SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT),
     FINALISED: (SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT),
+    FORM_CLOSED: (FORM_SENT, REMINDER, CHANGES_REQUESTED, SUBMITTED, RESUBMITTED, LEAD_REVIEW_SENT),
 }
 
 
@@ -34,9 +38,7 @@ class AppraisalNotification(db.Model):
 
     __tablename__ = "appraisal_notifications"
     __table_args__ = (
-        db.CheckConstraint("kind IN ('form_sent', 'changes_requested', 'appraisal_finalised', 'answers_submitted', "
-                           "'answers_resubmitted', 'lead_review_sent', 'admin_comment_added', "
-                           "'offshore_review_submitted', 'reminder_sent')", name="ck_appraisal_notifications_kind"),
+        db.CheckConstraint(sql_in("kind", NOTICE_KINDS), name="ck_appraisal_notifications_kind"),
         db.Index("ix_appraisal_notifications_recipient", "recipient_id", "read_at", "created_at"),
         db.Index("ix_appraisal_notifications_digest", "kind", "emailed_at"),
     )

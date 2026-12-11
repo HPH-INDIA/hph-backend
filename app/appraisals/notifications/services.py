@@ -23,9 +23,10 @@ from flask_smorest import abort
 
 from app.appraisals import rules
 from app.appraisals.assignments.models import OVERDUE_ABLE_STATUSES, WITH_LEAD, AppraisalAssignment
-from app.appraisals.forms.models import AppraisalForm
+from app.appraisals.common import person_name
+from app.appraisals.forms.models import SENT, AppraisalForm
 from app.appraisals.forms import services as form_services
-from app.appraisals.notifications.models import (ADMIN_COMMENT_ADDED, CHANGES_REQUESTED, FINALISED, FORM_SENT,
+from app.appraisals.notifications.models import (ACKNOWLEDGED, ADMIN_COMMENT_ADDED, CHANGES_REQUESTED, FINALISED, FORM_SENT,
                                                  LEAD_REVIEW_SENT, OFFSHORE_REVIEW_SUBMITTED, REMINDER,
                                                  NOTICE_KINDS, RESUBMITTED as RESUBMITTED_KIND, SETTLED_BY, SUBMITTED,
                                                  AppraisalNotification)
@@ -46,10 +47,6 @@ EMAILS = {
     FINALISED: ("appraisal_finalised", "Your appraisal has been finalised"),
     OFFSHORE_REVIEW_SUBMITTED: ("appraisal_offshore_review_submitted", "An offshore review has been submitted"),
 }
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else ""
 
 
 def _day(moment):
@@ -99,7 +96,7 @@ def _for_assignee(kind, assignment):
 
 
 def _for_reviewers(kind, assignment, share):
-    employee, title = _name(assignment.employee), assignment.form.title
+    employee, title = person_name(assignment.employee), assignment.form.title
     if kind == SUBMITTED:
         people = [assignment.lead] if assignment.status == WITH_LEAD and assignment.lead else project_managers(
             assignment.project_id)
@@ -108,9 +105,11 @@ def _for_reviewers(kind, assignment, share):
         people, text = project_managers(assignment.project_id), f"{employee} resubmitted {title} with the changes asked for."
     elif kind == LEAD_REVIEW_SENT:
         people = project_managers(assignment.project_id)
-        text = f"{_name(assignment.lead) or 'The lead'} sent their review of {employee}'s {title}."
+        text = f"{person_name(assignment.lead) or 'The lead'} sent their review of {employee}'s {title}."
     elif kind == ADMIN_COMMENT_ADDED:
         people, text = project_managers(assignment.project_id), f"An admin commented on {employee}'s {title}."
+    elif kind == ACKNOWLEDGED:
+        people, text = project_managers(assignment.project_id), f"{employee} acknowledged their finalised {title}."
     else:
         people = ([share.shared_by] if share is not None and share.shared_by else []) + project_managers(assignment.project_id)
         reviewer = share.reviewer_name if share is not None else "An offshore reviewer"
@@ -140,7 +139,7 @@ def _write(kind, assignment, actor, share, now):
 def _email(kind, notice, person, assignment, share):
     template, subject = EMAILS[kind]
     context = {"first_name": person.first_name, "link": portal_link(notice.link), "due": _when(assignment.deadline),
-               "employee": _name(assignment.employee), "reviewer": share.reviewer_name if share is not None else None}
+               "employee": person_name(assignment.employee), "reviewer": share.reviewer_name if share is not None else None}
     send_email_task.delay(
         recipient=person.email, subject=subject,
         html_body=render_template(f"mailing/{template}.html", **context),
@@ -256,5 +255,5 @@ def forms_to_fill_count(user):
     before their deadline (past it they are locked, not waiting)."""
     return (AppraisalAssignment.query.join(AppraisalForm, AppraisalForm.id == AppraisalAssignment.form_id)
             .filter(AppraisalAssignment.employee_id == user.id, AppraisalAssignment.status.in_(OVERDUE_ABLE_STATUSES),
-                    AppraisalAssignment.deadline > form_services.india_now(), AppraisalForm.status == "sent")
+                    AppraisalAssignment.deadline > form_services.india_now(), AppraisalForm.status == SENT)
             .count())

@@ -20,7 +20,7 @@ from app.extensions import db, mail
 from app.mailing import tasks as mailing_tasks
 from app.mailing.models import EmailLog
 from tests.test_appraisals_assign_send import login, send, world  # noqa: F401  (world is a fixture)
-from tests.test_appraisals_audit import (REVIEWER_EMAIL, acknowledge, create, extend_deadline, finalise, open_offshore_link,
+from tests.test_appraisals_audit import (REVIEWER_EMAIL, acknowledge, close_form, create, extend_deadline, finalise, open_offshore_link,
                                          open_response, remind, request_changes, resubmit, revoke_offshore_link,
                                          resend_offshore_link, right_offshore_code, send_form, send_lead_review,
                                          share_offshore, share_with_second_reviewer, skip_lead_review, start_answering,
@@ -257,6 +257,72 @@ def test_finalising_gives_the_employee_a_notice_and_an_email_linking_to_their_re
     assert (notice.kind, notice.link) == ("appraisal_finalised", f"/appraisals/my/{walk['id']}/result")
     assert [message.recipients for message in outbox] == [[users["coder_a"].email]]
     assert logged_templates(users["coder_a"])[-1] == (users["coder_a"].email, "appraisal_finalised")
+
+
+def test_acknowledging_is_a_notice_for_the_projects_active_managers_with_no_email(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    finalise(walk)
+    with mail.record_messages() as outbox:
+        status, body = walk["employee"].post(url(walk["id"], "/acknowledge"), {"comment": "Thanks."})
+    assert status == 200, body
+    assert body["message"] == "Acknowledged. Your manager has been notified."
+    assert outbox == []
+    for name in ("manager", "manager_2"):
+        notice = notices(users[name])[-1]
+        assert notice.kind == "appraisal_acknowledged"
+        assert notice.link == f"/appraisals/forms/{walk['form']['id']}/responses/{walk['id']}"
+        assert "acknowledged" in notice.text and "Thanks." not in notice.text
+    for name in ("old_manager", "other_manager", "lead", "admin"):
+        assert "appraisal_acknowledged" not in kinds(users[name])
+
+
+def test_an_acknowledgement_notice_is_settled_by_opening_the_appraisal(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    finalise(walk)
+    acknowledge(walk)
+    assert notices(users["manager"], kind="appraisal_acknowledged")[0].read_at is None
+    status, _ = walk["manager"].get(url(walk["id"]))
+    assert status == 200
+    assert notices(users["manager"], kind="appraisal_acknowledged")[0].read_at is not None
+
+
+def test_the_submit_message_names_the_lead_when_it_goes_to_the_lead(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    start_answering(walk)
+    status, body = walk["employee"].post(url(walk["id"], "/submit"), {})
+    assert status == 200, body
+    lead = users["lead"]
+    assert body["message"] == f"Submitted. Your lead, {lead.first_name} {lead.last_name}, has been notified."
+
+
+def test_the_submit_message_names_the_manager_when_it_goes_to_the_manager(walk):
+    walk["world"]["users"]["coder_a"].reports_to_id = None
+    db.session.commit()
+    send_form(walk)
+    start_answering(walk)
+    status, body = walk["employee"].post(url(walk["id"], "/submit"), {})
+    assert status == 200, body
+    assert body["message"] == "Submitted. Your manager has been notified."
+
+
+def test_closing_the_form_settles_the_notice_asking_the_employee_to_fill_it_in(walk):
+    users = walk["world"]["users"]
+    send_form(walk)
+    assert [notice.kind for notice in notices(users["coder_a"], read_at=None)] == ["form_sent"]
+    close_form(walk)
+    assert notices(users["coder_a"], read_at=None) == []
+
+
+def test_closing_the_form_settles_reviewers_action_notices_and_leaves_informational_ones(walk):
+    users = walk["world"]["users"]
+    submitted_without_lead(walk)
+    add_admin_comment(walk)
+    assert {notice.kind for notice in notices(users["manager_2"], read_at=None)} == {"answers_submitted", "admin_comment_added"}
+    close_form(walk)
+    assert [notice.kind for notice in notices(users["manager_2"], read_at=None)] == ["admin_comment_added"]
 
 
 def test_nobody_is_told_about_their_own_action(walk):

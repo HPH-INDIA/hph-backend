@@ -1,3 +1,4 @@
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 GRANT_LEVELS = ("read", "write", "create")
@@ -9,7 +10,7 @@ class ProjectGrant(db.Model):
     __tablename__ = "appraisal_project_grants"
     __table_args__ = (
         db.UniqueConstraint("project_id", "admin_id", name="uq_appraisal_project_grants_project_admin"),
-        db.CheckConstraint("level IN ('read', 'write', 'create')", name="ck_appraisal_project_grants_level"),
+        db.CheckConstraint(sql_in("level", GRANT_LEVELS), name="ck_appraisal_project_grants_level"),
         db.Index("ix_appraisal_project_grants_admin_id", "admin_id"),
     )
 

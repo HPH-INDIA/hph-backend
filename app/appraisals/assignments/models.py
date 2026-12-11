@@ -5,6 +5,7 @@ version, change round, submission times, lead at submission, lead skip, finalise
 acknowledge), so later work only writes to them. The status values and the overdue rule live
 here and nowhere else.
 """
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 NOT_STARTED = "not_started"
@@ -40,15 +41,31 @@ def display_status(status, deadline, now):
     return OVERDUE if is_overdue(status, deadline, now) else status
 
 
-def _in(column, values):
-    return f"{column} IN ({', '.join(repr(value) for value in values)})"
+# How the employee has changed since the form was sent. The appraisal stays with its form's project and stays
+# reviewable; reviewers only see it flagged.
+DEACTIVATED = "deactivated"
+LEFT = "left"
+MOVED = "moved"
+
+
+def employee_change(assignment, today):
+    """DEACTIVATED, LEFT (past their last working day; `today` is the India date) or MOVED (in another project now) for
+    the assignment's employee, in that order, or None. Worked out on each read, never stored; never for the employee."""
+    employee = assignment.employee
+    if not employee.is_active:
+        return DEACTIVATED
+    if employee.last_working_day is not None and employee.last_working_day < today:
+        return LEFT
+    if employee.project_id != assignment.project_id:
+        return MOVED
+    return None
 
 
 class AppraisalAssignment(db.Model):
     __tablename__ = "appraisal_assignments"
     __table_args__ = (
         db.UniqueConstraint("form_id", "employee_id", name="uq_appraisal_assignments_form_employee"),
-        db.CheckConstraint(_in("status", ASSIGNMENT_STATUSES), name="ck_appraisal_assignments_status"),
+        db.CheckConstraint(sql_in("status", ASSIGNMENT_STATUSES), name="ck_appraisal_assignments_status"),
         db.CheckConstraint("answer_version >= 1", name="ck_appraisal_assignments_answer_version"),
         db.CheckConstraint("change_round >= 0", name="ck_appraisal_assignments_change_round"),
         db.Index("ix_appraisal_assignments_employee", "employee_id", "status"),

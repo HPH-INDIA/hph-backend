@@ -5,20 +5,17 @@ from flask_smorest import abort
 from sqlalchemy import or_
 
 from app.appraisals import access
+from app.appraisals.common import person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as forms
 from app.appraisals.templates.models import AppraisalTemplate
 from app.extensions import db
 
-SHARED_ONLY = "Only a Super Admin can change a shared template."
+SHARED_NOT_DELETED = "A shared template can't be deleted."
 
 
 def _iso(value):
     return value.isoformat() if value is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
 
 
 def _offered(project):
@@ -35,8 +32,8 @@ def offered_to(project, template_id):
 
 
 def _may_delete(user, template):
-    if access.can_share_templates(user):
-        return True
+    """A manager or an admin with Create, for their own project's unshared template. A Super Admin shares and reads
+    templates but deletes none."""
     if template.shared or template.project is None:
         return False
     return access.can_build_forms(user, template.project)
@@ -51,7 +48,7 @@ def serialize_template(template, user):
         "projectId": template.project_id,
         "shared": template.shared,
         "sharedAt": _iso(template.shared_at),
-        "sharedBy": _name(template.shared_by),
+        "sharedBy": person_name(template.shared_by),
         "sectionCount": len(sections),
         "questionCount": sum(len(section.get("questions", [])) for section in sections),
         "createdAt": _iso(template.created_at),
@@ -107,7 +104,7 @@ def set_shared(user, template_id, shared):
 def delete_template(user, template_id):
     template = _template(template_id)
     if not _may_delete(user, template):
-        abort(403, message=SHARED_ONLY if template.shared else "You can't delete this template.")
+        abort(403, message=SHARED_NOT_DELETED if template.shared else "You can't delete this template.")
     events.record("template_deleted", user, project=template.project_id,
                   details={"templateId": template.id, "name": template.name})
     db.session.delete(template)

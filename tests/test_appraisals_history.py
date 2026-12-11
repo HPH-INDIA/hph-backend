@@ -93,6 +93,98 @@ def test_the_employees_lead_sees_the_history_without_admin_or_offshore_entries(a
     assert actions(submitted["manager"], submitted["id"])[0] == "something_new"
 
 
+def make_lead(world):
+    coder = world["users"]["coder_a"]
+    coder.reports_to_id = world["users"]["lead"].id
+    db.session.commit()
+
+
+def test_the_employees_lead_never_receives_the_managers_overall_rating_or_suggested_score(app, world, submitted):
+    make_lead(world)
+    save_review(submitted["manager"], submitted["id"], {**COMPLETE, "overallRating": 4})
+    status, body = finalise(submitted["manager"], submitted["id"])
+    assert status == 200, body
+    lead_items = items(login(app, world, "lead"), submitted["id"])
+    finalised = next(item for item in lead_items if item["action"] == "appraisal_finalised")
+    assert finalised["details"] == {}
+    # The manager still reads them.
+    manager_finalised = items(submitted["manager"], submitted["id"])[0]
+    assert set(manager_finalised["details"]) == {"overallRating", "suggestedScore"}
+
+
+# Every detail key each action records, as a full viewer receives it.
+FULL_DETAIL_KEYS = {
+    "form_sent": {"people", "window", "deadline", "scheduledFor", "skipped"},
+    "form_closed": {"finalised", "locked", "total"},
+    "answers_started": {"version"},
+    "answers_submitted": {"version", "status"},
+    "answers_resubmitted": {"version", "round", "status"},
+    "reminder_sent": {"trigger", "daysBefore", "dueDate", "round"},
+    "deadline_extended": {"oldDeadline", "newDeadline", "reason", "everyone"},
+    "changes_requested": {"round", "questions", "questionKeys", "dueAt", "version"},
+    "lead_review_sent": {"leadId", "rated"},
+    "lead_review_skipped": {"leadId", "reason"},
+    "appraisal_finalised": {"overallRating", "suggestedScore"},
+    "appraisal_acknowledged": {"comment"},
+    "admin_comment_added": {"commentId", "level"},
+    "offshore_shared": {"shareId", "reviewerName", "reviewerEmail", "sections", "expiresAt"},
+    "offshore_link_resent": {"shareId", "reviewerName", "reviewerEmail"},
+    "offshore_revoked": {"shareId", "reviewerName", "reviewerEmail", "reason"},
+    "offshore_reminder_sent": {"shareId", "reviewerName", "reviewerEmail", "expiresAt"},
+    "offshore_link_opened": {"shareId", "reviewerName"},
+    "offshore_code_resent": {"shareId", "reviewerName"},
+    "offshore_code_failed": {"shareId", "reviewerName", "attempts"},
+    "offshore_link_locked": {"shareId", "reviewerName", "lockedUntil"},
+    "offshore_code_verified": {"shareId", "reviewerName"},
+    "offshore_review_submitted": {"shareId", "reviewerName", "rating"},
+}
+
+# Exactly the detail keys a lead receives for each action in their history. Nothing of the manager's review
+# (overall rating, suggested score), nor the employee's reply to it, nor names of people outside the lead's team,
+# nor counts across the whole form.
+LEAD_DETAIL_KEYS = {
+    "form_sent": {"people", "window", "deadline", "scheduledFor"},
+    "form_closed": set(),
+    "answers_started": {"version"},
+    "answers_submitted": {"version", "status"},
+    "answers_resubmitted": {"version", "round", "status"},
+    "reminder_sent": {"trigger", "daysBefore", "dueDate", "round"},
+    "deadline_extended": {"oldDeadline", "newDeadline", "reason", "everyone"},
+    "changes_requested": {"round", "questions", "questionKeys", "dueAt", "version"},
+    "lead_review_sent": {"leadId", "rated"},
+    "lead_review_skipped": {"leadId", "reason"},
+    "appraisal_finalised": set(),
+    "appraisal_acknowledged": set(),
+}
+
+
+def _every_key(action):
+    return {key: 1 for key in FULL_DETAIL_KEYS[action] | {"somethingUnlisted"}}
+
+
+def _received(client, assignment_id):
+    received = {}
+    for item in items(client, assignment_id):  # newest first: the events added by the test
+        received.setdefault(item["action"], set(item["details"]))
+    return received
+
+
+def test_each_action_carries_to_a_lead_exactly_the_detail_keys_listed_for_a_lead(app, world, submitted):
+    make_lead(world)
+    for action in FULL_DETAIL_KEYS:
+        add_event(submitted["id"], action, world["users"]["manager"], details=_every_key(action))
+    assert _received(login(app, world, "lead"), submitted["id"]) == LEAD_DETAIL_KEYS
+
+
+def test_each_action_carries_to_a_full_viewer_only_its_listed_detail_keys(app, world, submitted):
+    for action in FULL_DETAIL_KEYS:
+        add_event(submitted["id"], action, world["users"]["manager"], details=_every_key(action))
+    add_event(submitted["id"], "something_new", world["users"]["manager"], details={"secret": 1})
+    received = _received(submitted["manager"], submitted["id"])
+    assert received.pop("something_new") == set()
+    assert received == FULL_DETAIL_KEYS
+
+
 def test_the_lead_fixed_on_the_assignment_reads_its_history(app, world, submitted):
     from app.appraisals.assignments.models import AppraisalAssignment
     db.session.get(AppraisalAssignment, submitted["id"]).lead_id = world["users"]["lead"].id

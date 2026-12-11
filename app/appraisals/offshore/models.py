@@ -7,6 +7,7 @@ four fixed review fields), so that page needs no migration. Only a SHA-256 hash 
 A share's status (link sent, opened, submitted, revoked, expired) is never stored: ``share_status`` works it out
 from the times, and expiry from ``expires_at``, on every read.
 """
+from app.appraisals.common import sql_in
 from app.extensions import db
 
 LINK_SENT = "link_sent"
@@ -44,16 +45,12 @@ def share_status(share, now):
     return LINK_SENT
 
 
-def _in(column, values):
-    return f"{column} IN ({', '.join(repr(value) for value in values)})"
-
-
 class AppraisalOffshoreShare(db.Model):
     __tablename__ = "appraisal_offshore_shares"
     __table_args__ = (
         db.UniqueConstraint("token_hash", name="uq_appraisal_offshore_shares_token_hash"),
         db.CheckConstraint("rating IS NULL OR rating BETWEEN 1 AND 5", name="ck_appraisal_offshore_shares_rating"),
-        db.CheckConstraint(f"recommendation IS NULL OR {_in('recommendation', RECOMMENDATIONS)}",
+        db.CheckConstraint(f"recommendation IS NULL OR {sql_in('recommendation', RECOMMENDATIONS)}",
                            name="ck_appraisal_offshore_shares_recommendation"),
         db.CheckConstraint("wrong_attempts >= 0", name="ck_appraisal_offshore_shares_wrong_attempts"),
         db.Index("ix_appraisal_offshore_shares_assignment", "assignment_id"),

@@ -11,10 +11,11 @@ import datetime as dt
 
 from flask_smorest import abort
 
-from app.appraisals import access, rules
+from app.appraisals import access, assignment_view, rules
 from app.appraisals.answers import services as answers
 from app.appraisals.assignments.models import CHANGES_REQUESTED, RESUBMITTED, WAITING_FOR_MANAGER_STATUSES, WITH_LEAD
 from app.appraisals.changes.models import AppraisalChangeRequest
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications import services as notifications
@@ -36,14 +37,6 @@ def _times(count):
 
 def rounds_used_message(limit):
     return f"Changes have been requested {_times(limit)}, the most allowed. Finalise the appraisal instead."
-
-
-def _india_iso(value):
-    return value.astimezone(rules.INDIA).isoformat() if value is not None else None
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
 
 
 def latest(assignment):
@@ -84,8 +77,8 @@ def serialize(request):
     if request is None:
         return None
     return {"round": request.round, "questions": list(request.question_keys), "message": request.message,
-            "dueAt": _india_iso(request.due_at), "requestedAt": _india_iso(request.requested_at),
-            "requestedBy": _name(request.requested_by), "resolvedAt": _india_iso(request.resolved_at)}
+            "dueAt": india_iso(request.due_at), "requestedAt": india_iso(request.requested_at),
+            "requestedBy": person_name(request.requested_by), "resolvedAt": india_iso(request.resolved_at)}
 
 
 def previous_answers(assignment):
@@ -126,7 +119,6 @@ def _checked_keys(assignment, picked):
 def request_changes(user, assignment_id, data):
     """Reopen the picked questions with a message and due date. Returns (the manager's view, the employee's name,
     the number of questions reopened)."""
-    from app.appraisals.mine import services as mine  # the assignment view lives there
     now = form_services.india_now()
     assignment = access.require_manager_reviewer(user, assignment_id)
     db.session.refresh(assignment, with_for_update=True)
@@ -151,11 +143,11 @@ def request_changes(user, assignment_id, data):
     assignment.status = CHANGES_REQUESTED
     assignment.deadline = due_at
     events.record("changes_requested", user, project=assignment.project_id, form=assignment.form_id, assignment=assignment,
-                  details={"round": round_, "questions": len(keys), "questionKeys": keys, "dueAt": _india_iso(due_at),
+                  details={"round": round_, "questions": len(keys), "questionKeys": keys, "dueAt": india_iso(due_at),
                            "version": assignment.answer_version})
     db.session.commit()
     notifications.notify("changes_requested", actor=user, assignment=assignment)
-    return mine.get_assignment(user, assignment.id), _name(assignment.employee), len(keys)
+    return assignment_view.get_assignment(user, assignment.id), person_name(assignment.employee), len(keys)
 
 
 def resolve(user, assignment, now):

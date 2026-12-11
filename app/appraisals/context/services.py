@@ -2,6 +2,7 @@ from flask_smorest import abort
 
 from app.appraisals import access
 from app.appraisals.assignments import services as assignment_services
+from app.appraisals.common import person_name
 from app.appraisals.context.models import ProjectGrant
 from app.appraisals.context.schemas import ContextSchema, GrantRowSchema
 from app.appraisals.events import services as events
@@ -48,10 +49,6 @@ def _project_or_404(project_id):
     return project
 
 
-def _full_name(user):
-    return f"{user.first_name} {user.last_name}".strip()
-
-
 def _admins():
     return (User.query.join(Role, Role.id == User.role_id).join(RoleType, RoleType.id == Role.role_type_id)
             .filter(RoleType.code == "admin", User.is_active.is_(True)))
@@ -64,13 +61,13 @@ def list_grants(user, project_id):
     admins = _admins().order_by(User.first_name, User.last_name, User.id).all()
     levels = dict(db.session.query(ProjectGrant.admin_id, ProjectGrant.level)
                   .filter(ProjectGrant.project_id == project.id).all())
-    rows = [{"user_id": admin.id, "name": _full_name(admin), "email": admin.email, "emp_id": admin.emp_id,
+    rows = [{"user_id": admin.id, "name": person_name(admin), "email": admin.email, "emp_id": admin.emp_id,
              "level": levels.get(admin.id, NO_LEVEL)} for admin in admins]
     return {"items": GrantRowSchema(many=True).dump(rows), "total": len(rows)}
 
 
 def _grant_row(admin, level):
-    return GrantRowSchema().dump({"user_id": admin.id, "name": _full_name(admin), "email": admin.email,
+    return GrantRowSchema().dump({"user_id": admin.id, "name": person_name(admin), "email": admin.email,
                                   "emp_id": admin.emp_id, "level": level})
 
 
@@ -86,17 +83,17 @@ def set_grant(user, project_id, admin_id, level):
     if level == NO_LEVEL:
         if grant is not None:
             db.session.delete(grant)
-        message = f"{_full_name(admin)} no longer has access to {project.name}."
+        message = f"{person_name(admin)} no longer has access to {project.name}."
     else:
         if grant is None:
             grant = ProjectGrant(project_id=project.id, admin_id=admin.id)
             db.session.add(grant)
         grant.level = level
         grant.granted_by_id = user.id
-        message = f"{_full_name(admin)} now has {level.capitalize()} on {project.name}."
+        message = f"{person_name(admin)} now has {level.capitalize()} on {project.name}."
     if level != before:
         action = "grant_added" if before == NO_LEVEL else "grant_removed" if level == NO_LEVEL else "grant_changed"
         events.record(action, user, project=project,
-                      details={"adminId": admin.id, "adminName": _full_name(admin), "before": before, "after": level})
+                      details={"adminId": admin.id, "adminName": person_name(admin), "before": before, "after": level})
     db.session.commit()
     return _grant_row(admin, level), message

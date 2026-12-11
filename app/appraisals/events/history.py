@@ -12,6 +12,11 @@ An action missing from the table is shown to full viewers and left out of a lead
 never reaches a lead until someone classifies it. Add an action here when you start recording it, list it with its class
 in the shared cases group ``historyActions``, and give it a sentence in the frontend's ``features/appraisals/history.ts``
 unless it is audit or outside; ``tests/test_appraisals_history_actions.py`` fails until all three are done.
+
+The details an entry carries are an allow-list too: ``DETAIL_KEYS`` names, per action and per kind of viewer, the
+detail keys that viewer receives. Anything not listed is dropped, and an action with no entry carries no details. A lead
+never receives the manager's review (ratings, comments, feedback, overall rating, suggested score), admin comments or
+offshore reviews, so their lists leave those out. List a new action's keys here when you classify it.
 """
 from sqlalchemy import and_, or_
 
@@ -70,11 +75,48 @@ ACTION_CLASSES = {
     "grant_removed": OUTSIDE,
 }
 
-# Form-wide events (no assignment) that belong in every one of the form's appraisals.
-FORM_WIDE_ACTIONS = ("form_sent", "form_closed")
-
 FULL = "full"
 LEAD = "lead"
+
+_SHARE = ("shareId", "reviewerName")
+_REMINDER = ("trigger", "daysBefore", "dueDate", "round")
+_EXTENDED = ("oldDeadline", "newDeadline", "reason", "everyone")
+_CHANGES = ("round", "questions", "questionKeys", "dueAt", "version")
+
+# action -> {viewer kind: the detail keys that viewer receives}. Admin and offshore actions never reach a lead.
+DETAIL_KEYS = {
+    "form_sent": {FULL: ("people", "window", "deadline", "scheduledFor", "skipped"),
+                  # `skipped` names people outside the lead's team
+                  LEAD: ("people", "window", "deadline", "scheduledFor")},
+    # counts across the whole form, not the lead's team
+    "form_closed": {FULL: ("finalised", "locked", "total"), LEAD: ()},
+    "answers_started": {FULL: ("version",), LEAD: ("version",)},
+    "answers_submitted": {FULL: ("version", "status"), LEAD: ("version", "status")},
+    "answers_resubmitted": {FULL: ("version", "round", "status"), LEAD: ("version", "round", "status")},
+    "reminder_sent": {FULL: _REMINDER, LEAD: _REMINDER},
+    "deadline_extended": {FULL: _EXTENDED, LEAD: _EXTENDED},
+    "changes_requested": {FULL: _CHANGES, LEAD: _CHANGES},
+    "lead_review_sent": {FULL: ("leadId", "rated"), LEAD: ("leadId", "rated")},
+    "lead_review_skipped": {FULL: ("leadId", "reason"), LEAD: ("leadId", "reason")},
+    # the manager's overall rating and suggested score: never a lead's
+    "appraisal_finalised": {FULL: ("overallRating", "suggestedScore"), LEAD: ()},
+    # the employee's reply to the manager's review, which a lead never sees
+    "appraisal_acknowledged": {FULL: ("comment",), LEAD: ()},
+    "admin_comment_added": {FULL: ("commentId", "level")},
+    "offshore_shared": {FULL: (*_SHARE, "reviewerEmail", "sections", "expiresAt")},
+    "offshore_link_resent": {FULL: (*_SHARE, "reviewerEmail")},
+    "offshore_revoked": {FULL: (*_SHARE, "reviewerEmail", "reason")},
+    "offshore_reminder_sent": {FULL: (*_SHARE, "reviewerEmail", "expiresAt")},
+    "offshore_link_opened": {FULL: _SHARE},
+    "offshore_code_resent": {FULL: _SHARE},
+    "offshore_code_failed": {FULL: (*_SHARE, "attempts")},
+    "offshore_link_locked": {FULL: (*_SHARE, "lockedUntil")},
+    "offshore_code_verified": {FULL: _SHARE},
+    "offshore_review_submitted": {FULL: (*_SHARE, "rating")},
+}
+
+# Form-wide events (no assignment) that belong in every one of the form's appraisals.
+FORM_WIDE_ACTIONS = ("form_sent", "form_closed")
 
 
 def shown_to(viewer, action):
@@ -96,9 +138,16 @@ def _actor(event):
     return {"kind": "system", "name": None}
 
 
-def serialize(event):
+def details_for(viewer, action, details):
+    """The stored `details` cut down to the keys `viewer` may receive for `action` (none when it has no entry)."""
+    allowed = DETAIL_KEYS.get(action, {}).get(viewer, ())
+    stored = details or {}
+    return {key: stored[key] for key in allowed if key in stored}
+
+
+def serialize(event, viewer):
     return {"id": event.id, "action": event.action, "at": event.created_at.astimezone(rules.INDIA).isoformat(),
-            "actor": _actor(event), "details": event.details or {}}
+            "actor": _actor(event), "details": details_for(viewer, event.action, event.details)}
 
 
 def history(assignment, viewer):
@@ -109,5 +158,5 @@ def history(assignment, viewer):
                              AppraisalEvent.action.in_(FORM_WIDE_ACTIONS))))
             .order_by(AppraisalEvent.created_at.desc(), AppraisalEvent.id.desc())
             .all())
-    shown = [serialize(event) for event in rows if shown_to(viewer, event.action)]
+    shown = [serialize(event, viewer) for event in rows if shown_to(viewer, event.action)]
     return {"items": shown, "total": len(shown)}

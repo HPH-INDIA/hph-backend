@@ -2,18 +2,15 @@
 The clock is ``forms.services.india_now`` so tests can move it."""
 from app.appraisals import access, rules
 from app.appraisals.admin_comments.models import AppraisalAdminComment
+from app.appraisals.common import person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.notifications import services as notifications
 from app.extensions import db
 
 
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
-
-
 def serialize(comment):
-    return {"id": comment.id, "author": _name(comment.author), "level": comment.author_level, "text": comment.text,
+    return {"id": comment.id, "author": person_name(comment.author), "level": comment.author_level, "text": comment.text,
             "createdAt": comment.created_at.astimezone(rules.INDIA).isoformat()}
 
 

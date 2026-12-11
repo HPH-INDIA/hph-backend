@@ -11,7 +11,8 @@ query each for the finalisers, the manager reviews and the offshore counts).
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.appraisals import access, rules
-from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment, display_status
+from app.appraisals.assignments.models import FINALISED_STATUSES, AppraisalAssignment, display_status, employee_change
+from app.appraisals.common import india_iso, person_name
 from app.appraisals.events import services as events
 from app.appraisals.forms import services as form_services
 from app.appraisals.leads import services as lead_reviews
@@ -24,14 +25,6 @@ from app.users.models import User
 EMPLOYEE_SHEET = "employee"
 PROJECT_SHEET = "project"
 SHEETS = (EMPLOYEE_SHEET, PROJECT_SHEET)
-
-
-def _name(user):
-    return f"{user.first_name} {user.last_name}".strip() if user is not None else None
-
-
-def _india_iso(moment):
-    return moment.astimezone(rules.INDIA).isoformat() if moment is not None else None
 
 
 def _with_role(path):
@@ -68,18 +61,19 @@ def _row(assignment, review, finaliser, offshore_in, now):
     finalised = assignment.status in FINALISED_STATUSES
     return {
         "id": assignment.id,
-        "name": _name(assignment.employee),
+        "name": person_name(assignment.employee),
         "empId": assignment.employee.emp_id,
         "role": assignment.role_title,
-        "lead": _name(lead_reviews.expected_lead(assignment)),
+        "lead": person_name(lead_reviews.expected_lead(assignment)),
         "status": assignment.status,
         "displayStatus": display_status(assignment.status, assignment.deadline, now),
-        "submittedAt": _india_iso(assignment.latest_submitted_at),
-        "finalisedAt": _india_iso(assignment.finalised_at) if finalised else None,
+        "submittedAt": india_iso(assignment.latest_submitted_at),
+        "finalisedAt": india_iso(assignment.finalised_at) if finalised else None,
         "suggestedScore": float(review.suggested_score) if finalised and review and review.suggested_score is not None else None,
         "overallRating": review.overall_rating if finalised and review else None,
-        "finalisedBy": _name(finaliser) if finalised else None,
+        "finalisedBy": person_name(finaliser) if finalised else None,
         "offshoreIn": offshore_in,
+        "employeeChange": employee_change(assignment, rules.india_date(now)),
     }
 
 
@@ -105,7 +99,7 @@ def log_export(user, data):
         assignment = access.require_sheet_exporter(user, data["assignment_id"])
         events.record("employee_sheet_exported", user, project=assignment.project_id, form=assignment.form_id,
                       assignment=assignment, details={"format": "pdf", "employeeId": assignment.employee_id,
-                                                      "employeeName": _name(assignment.employee)})
+                                                      "employeeName": person_name(assignment.employee)})
     else:
         form = form_services.form_for(user, data["form_id"], access.SHEET_LEVEL)
         rows = AppraisalAssignment.query.filter_by(form_id=form.id).count()

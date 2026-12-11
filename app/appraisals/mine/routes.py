@@ -2,7 +2,7 @@
 from flask import g
 from flask.views import MethodView
 
-from app.appraisals import bp
+from app.appraisals import assignment_view, bp
 from app.appraisals.access import APPRAISAL_ROLE_TYPES
 from app.appraisals.common import DataEnvelopeSchema, ok
 from app.appraisals.events import services as events
@@ -28,7 +28,7 @@ class Assignment(MethodView):
     @require_role_types(*APPRAISAL_ROLE_TYPES)
     @bp.response(200, DataEnvelopeSchema)
     def get(self, assignment_id):
-        view = services.get_assignment(g.user, assignment_id)
+        view = assignment_view.get_assignment(g.user, assignment_id)
         events.record_view(g.user, assignment_id)
         notifications.mark_read_for_assignment(g.user, assignment_id)
         return ok(view, "Appraisal retrieved.")
@@ -51,4 +51,5 @@ class AssignmentSubmit(MethodView):
     @require_role_types(*APPRAISAL_ROLE_TYPES)
     @bp.response(200, DataEnvelopeSchema)
     def post(self, assignment_id):
-        return ok(services.submit(g.user, assignment_id), "Submitted. Your manager has been notified.")
+        data, message = services.submit(g.user, assignment_id)
+        return ok(data, message)

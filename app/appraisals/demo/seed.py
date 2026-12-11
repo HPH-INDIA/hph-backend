@@ -14,7 +14,6 @@ is read from the held mail. Safety (`refusal`) is checked before anything is wri
 import datetime as dt
 import re
 from contextlib import contextmanager
-from unittest import mock
 from urllib.parse import urlsplit
 
 from sqlalchemy import text
@@ -155,8 +154,15 @@ def refusal(app, confirmed, password):
 def held_mail():
     """Hold back every email the services queue; yields the list of held mails."""
     held = []
-    with mock.patch.object(send_email_task, "delay", lambda **mail: held.append(mail)):
+    own = vars(send_email_task).get("delay")  # set on the task itself, rather than its class's method
+    send_email_task.delay = lambda **mail: held.append(mail)
+    try:
         yield held
+    finally:
+        if own is None:
+            del send_email_task.delay
+        else:
+            send_email_task.delay = own
 
 
 def step(what, call, *args):

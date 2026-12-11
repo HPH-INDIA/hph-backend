@@ -7,9 +7,10 @@ from sqlalchemy import func
 
 from app.appraisals import access, rules
 from app.appraisals.assignments.models import FINALISED_STATUSES, NOT_SUBMITTED_STATUSES, AppraisalAssignment
+from app.appraisals.common import india_iso
 from app.appraisals.events import services as events
-from app.appraisals.forms.models import (DEFAULT_FY_START_MONTH, AppraisalForm, AppraisalFormQuestion,
-                                         AppraisalFormSection)
+from app.appraisals.forms.models import (CLOSED, DEFAULT_FY_START_MONTH, DRAFT, SCHEDULED, SENT, AppraisalForm,
+                                         AppraisalFormQuestion, AppraisalFormSection)
 from app.extensions import db
 from app.roles.models import Role, RoleType
 from app.users.models import User
@@ -42,13 +43,9 @@ def _iso(value):
     return value.isoformat() if value is not None else None
 
 
-def _india_iso(value):
-    return value.astimezone(rules.INDIA).isoformat() if value is not None else None
-
-
 def _progress(form):
     """How many of a sent form's people have submitted and been finalised; None before it is sent."""
-    if form.status not in ("sent", "closed"):
+    if form.status not in (SENT, CLOSED):
         return None
     rows = AppraisalAssignment.query.filter(AppraisalAssignment.form_id == form.id)
     total = rows.count()
@@ -111,18 +108,18 @@ def serialize_summary(form, user):
         "source": form.source,
         "period": serialize_period(form),
         "roles": _role_titles(form.chosen_roles),
-        "deadline": _india_iso(form.deadline),
-        "sentAt": _india_iso(form.sent_at),
-        "scheduledSendAt": _india_iso(form.scheduled_send_at),
-        "closedAt": _india_iso(form.closed_at),
+        "deadline": india_iso(form.deadline),
+        "sentAt": india_iso(form.sent_at),
+        "scheduledSendAt": india_iso(form.scheduled_send_at),
+        "closedAt": india_iso(form.closed_at),
         "progress": _progress(form),
         "createdAt": _iso(form.created_at),
         "updatedAt": _iso(form.updated_at),
-        "canEdit": can_build and form.status == "draft",
-        "canDelete": can_build and form.status == "draft",
+        "canEdit": can_build and form.status == DRAFT,
+        "canDelete": can_build and form.status == DRAFT,
         # A draft or a scheduled form can still be sent (or scheduled) from the Assign step.
-        "canSend": can_build and form.status in ("draft", "scheduled"),
-        "canClose": form.status == "sent" and access.can_close_forms(user, form.project),
+        "canSend": can_build and form.status in (DRAFT, SCHEDULED),
+        "canClose": form.status == SENT and access.can_close_forms(user, form.project),
     }
 
 
@@ -286,7 +283,7 @@ def _fill_sections(form, sections):
 
 def _editable(user, form_id):
     form = form_for(user, form_id, access.FORM_BUILD_LEVEL)
-    if form.status != "draft":
+    if form.status != DRAFT:
         abort(409, message="Only a draft form can be changed.")
     return form
 
