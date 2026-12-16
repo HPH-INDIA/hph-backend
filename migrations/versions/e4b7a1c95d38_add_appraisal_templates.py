@@ -38,7 +38,7 @@ SEED_DEFINITION = {
     "sections": [
         {"key": "s_achievements", "title": "Achievements", "description": None, "questions": [
             _question("q_achievements", "long", "What were your key achievements this quarter?"),
-            _question("q_charts_per_day", "number", "Average charts coded per day", settings={"unit": "charts / day"}),
+            _question("q_charts_per_day", "number", "Average charts coded per day", settings={"unit": "charts / day", "min": 0}),
             _question("q_accuracy", "rating", "Rate your coding accuracy this quarter", settings={"scale": 5, "anchors": {
                 "1": "Audit score below 92%", "2": "Audit score 92–94.9%", "3": "Audit score 95–96.9%",
                 "4": "Audit score 97–97.9%", "5": "Audit score 98% or above"}}),

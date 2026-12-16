@@ -226,7 +226,7 @@ def test_the_seeded_template_is_the_prototypes_sample_form(app, world):
     questions = [q for s in draft["sections"] for q in s["questions"]]
     assert [q["type"] for q in questions] == ["long", "number", "rating", "grid", "single", "long", "file"]
     assert [q["mandatory"] for q in questions] == [True, True, True, True, True, False, False]
-    assert questions[1]["settings"] == {"unit": "charts / day"}
+    assert questions[1]["settings"] == {"unit": "charts / day", "min": 0}
     assert questions[2]["settings"]["anchors"]["1"] == "Audit score below 92%"
     assert questions[2]["settings"]["anchors"]["5"] == "Audit score 98% or above"
     assert questions[3]["settings"]["anchors"]["3"] == "Meets what the role needs"
