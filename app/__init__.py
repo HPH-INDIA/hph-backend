@@ -12,6 +12,15 @@ def create_app():
     app.config.from_object(Config)
     from app.entra.services import validate_config
     validate_config(app)
+    provider = app.config["ABSTRACTION_SHEET_PROVIDER"]
+    if provider not in {"graph", "graph_user", "local"}:
+        raise ValueError("ABSTRACTION_SHEET_PROVIDER must be 'graph', 'graph_user' or 'local'.")
+    if provider == "graph_user" and not (
+            app.config["ABSTRACTION_GRAPH_USER_CLIENT_ID"] and app.config["ABSTRACTION_GRAPH_USER_TOKEN_FILE"]):
+        raise ValueError("ABSTRACTION_SHEET_PROVIDER=graph_user needs ABSTRACTION_GRAPH_USER_CLIENT_ID "
+                         "and ABSTRACTION_GRAPH_USER_TOKEN_FILE.")
+    if provider == "local" and app.config["PUBLIC_APP_ORIGIN"].startswith("https://"):
+        raise ValueError("ABSTRACTION_SHEET_PROVIDER=local is for local development only.")
 
     if app.config["MAIL_VALIDATE_CONFIG"]:
         from app.mailing.config import validate_mail_config
@@ -68,6 +77,7 @@ def create_app():
     from app.storage_imports import models as storage_import_models  # noqa: F401
     from app.practices import models as practices_models  # noqa: F401
     from app.it_tickets import models as it_tickets_models  # noqa: F401
+    from app.abstraction import models as abstraction_models  # noqa: F401
 
     # blueprints (flask-smorest Blueprints; each declares its own url_prefix)
     from app.roles import bp as roles_bp
@@ -107,6 +117,8 @@ def create_app():
     api.register_blueprint(practices_bp)
     from app.it_tickets import bp as it_tickets_bp
     api.register_blueprint(it_tickets_bp)
+    from app.abstraction import bp as abstraction_bp
+    api.register_blueprint(abstraction_bp)
 
     # Hook order is load-bearing: §4b's payload-decryption hook must run
     # BEFORE load_session, so the body is already plaintext by the time
@@ -126,6 +138,29 @@ def create_app():
     @app.get("/healthz")
     def healthcheck():
         return jsonify({"status": "ok"})
+
+    @app.cli.command("abstraction-microsoft-sign-in")
+    def abstraction_microsoft_sign_in_command():
+        """Sign in the Microsoft account the abstraction master sheet is read and written as
+        (ABSTRACTION_SHEET_PROVIDER=graph_user). Run it again to switch accounts."""
+        import click
+        from app.abstraction.sheet_client import USER_SCOPES, GraphUserSheetClient
+
+        if app.config["ABSTRACTION_SHEET_PROVIDER"] != "graph_user":
+            raise click.ClickException("Set ABSTRACTION_SHEET_PROVIDER=graph_user first.")
+        cache = GraphUserSheetClient._cache()
+        client = GraphUserSheetClient.application(cache)
+        for account in client.get_accounts():
+            client.remove_account(account)
+        flow = client.initiate_device_flow(scopes=USER_SCOPES)
+        if "user_code" not in flow:
+            raise click.ClickException("Microsoft refused to start a sign-in: " + str(flow.get("error_description", "")))
+        click.echo(flow["message"])
+        result = client.acquire_token_by_device_flow(flow)  # waits for the person to finish in a browser
+        if "access_token" not in result:
+            raise click.ClickException("Sign-in did not complete: " + str(result.get("error_description", "")))
+        GraphUserSheetClient._save(cache)
+        click.echo("Signed in as " + str(result.get("id_token_claims", {}).get("preferred_username", "the account")) + ".")
 
     @app.cli.command("rotate-encryption-key")
     def rotate_encryption_key_command():

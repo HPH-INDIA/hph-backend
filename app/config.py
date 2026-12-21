@@ -74,6 +74,30 @@ class Config:
     IMPORT_EMBEDDED_PROCESSING = _env_bool("IMPORT_EMBEDDED_PROCESSING")
     IMPORT_MAX_FILE_BYTES = int(os.environ.get("IMPORT_MAX_FILE_BYTES", "50000000"))
 
+    # Quality measures abstraction: where the master sheet is read and written.
+    # "graph" (default) uses Microsoft Graph as the application; the app
+    # registration needs the Graph application permission Files.ReadWrite.All
+    # (or Sites.ReadWrite.All) with admin consent. The ABSTRACTION_GRAPH_*
+    # values fall back to the ENTRA_* app registration when left empty.
+    # "local" reads workbooks from ABSTRACTION_LOCAL_SHEET_DIR: development only.
+    ABSTRACTION_SHEET_PROVIDER = os.environ.get("ABSTRACTION_SHEET_PROVIDER", "graph")
+    ABSTRACTION_LOCAL_SHEET_DIR = os.environ.get("ABSTRACTION_LOCAL_SHEET_DIR", "")
+    # A sheet replaced by another is kept, set aside, this many days so that
+    # linking it again resumes its progress. Then it is deleted with its patients.
+    ABSTRACTION_KEEP_EARLIER_SHEETS_DAYS = int(os.environ.get("ABSTRACTION_KEEP_EARLIER_SHEETS_DAYS", "30"))
+    # "graph_user": Graph as one signed-in Microsoft person instead of the application.
+    # The client id is a public-client app registration with delegated Files.ReadWrite.
+    ABSTRACTION_GRAPH_USER_CLIENT_ID = os.environ.get("ABSTRACTION_GRAPH_USER_CLIENT_ID", "")
+    ABSTRACTION_GRAPH_USER_TENANT = os.environ.get("ABSTRACTION_GRAPH_USER_TENANT", "organizations")
+    ABSTRACTION_GRAPH_USER_TOKEN_FILE = os.environ.get("ABSTRACTION_GRAPH_USER_TOKEN_FILE", "")
+    ABSTRACTION_GRAPH_TENANT_ID = os.environ.get("ABSTRACTION_GRAPH_TENANT_ID", "")
+    ABSTRACTION_GRAPH_CLIENT_ID = os.environ.get("ABSTRACTION_GRAPH_CLIENT_ID", "")
+    ABSTRACTION_GRAPH_CLIENT_SECRET = os.environ.get("ABSTRACTION_GRAPH_CLIENT_SECRET", "")
+    ABSTRACTION_GRAPH_PRIVATE_KEY_FILE = os.environ.get("ABSTRACTION_GRAPH_PRIVATE_KEY_FILE", "")
+    ABSTRACTION_GRAPH_CERT_THUMBPRINT = os.environ.get("ABSTRACTION_GRAPH_CERT_THUMBPRINT", "")
+    # Keyed hash that identifies a sheet row without storing MBI or name in the clear.
+    ABSTRACTION_IDENTITY_KEY = os.environ.get("ABSTRACTION_IDENTITY_KEY", "")
+
     # Celery: key-rotation Beat schedule (§4b) and outbound mail (§5).
     CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
     CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")

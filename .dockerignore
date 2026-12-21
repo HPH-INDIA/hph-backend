@@ -18,3 +18,4 @@ tests
 *.dump
 *.backup
 cloud-sql-proxy
+local_abstraction

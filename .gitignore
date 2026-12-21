@@ -250,3 +250,6 @@ logs/
 
 # Public Entra configuration template.
 !.env.entra.example
+
+# Local quality-abstraction demo workbooks and logins
+local_abstraction/

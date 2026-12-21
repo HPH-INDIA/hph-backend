@@ -36,6 +36,11 @@ from app.users.models import Project, User
 # seed migrations (via migrate_upgrade() below) and are never touched by a
 # test, so they're set up once per session rather than per test.
 _COHORT_MODULE_TABLES_FK_ORDER = (
+    # Quality abstraction: patients go with their sheet; names and logs after.
+    "abstraction_sync_logs",
+    "abstraction_patients",
+    "abstraction_sheets",
+    "abstraction_abstractors",
     # IT tickets / practices: links and audit first, then tickets, then practices.
     "manual_record_tickets",
     "it_ticket_events",
