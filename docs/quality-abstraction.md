@@ -48,8 +48,8 @@ Code: `app/abstraction/` (API), migration `d5a8c3e1f704`, tests
 - A set-aside sheet keeps its patients and entries so it can be resumed.
   Linking it again (the same SharePoint file, or a re-uploaded copy with
   the same file name and exactly the same patients) picks up where it
-  stopped, including entries never written to it. Admins see the list under
-  "Earlier sheets" with Resume and Remove.
+  stopped, including entries never written to it. Admins see every sheet in the
+  "Master sheets" list, with Set active and Remove on each.
 - A set-aside sheet is deleted with its patients when an admin removes it,
   or automatically `ABSTRACTION_KEEP_EARLIER_SHEETS_DAYS` (default 30) days
   after it was set aside.
@@ -261,7 +261,7 @@ Steps for this feature, in this order:
    `Quality Abstractor` role, and changes no existing table.
 3. Restart the backend service.
 4. Merge the frontend branch. It deploys itself. Do this after step 3: the
-   new Practices tab calls endpoints the old backend does not have.
+   new Quality abstraction page calls endpoints the old backend does not have.
 5. IT grants the Graph application permission described above to the
    existing Entra app registration (the sign-in registration requests no
    Graph permissions today, so this is a change to it; IT may prefer a
