@@ -139,10 +139,10 @@ account; see "Not included".
 One menu entry, "Quality abstraction", open to everyone with the feature.
 Each view fits one screen; tables scroll inside it.
 
-| Who | Tabs |
+| Who | What they get |
 |---|---|
-| Abstractor | Patients (their own), Daily progress (their own) |
-| Manager | Overview (abstractors and practices), Patients, Daily progress |
+| Abstractor | One screen, no tabs: their patients, and what they finished each day beside them |
+| Manager | Overview (abstractors, practices, finished per day) and Patients |
 | Admin | The same, plus Master sheet (paste the link, read again, change link) and the Sync button |
 
 Daily progress counts a patient on the day its last needed measure group

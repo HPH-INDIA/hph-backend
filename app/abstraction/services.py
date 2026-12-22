@@ -589,8 +589,21 @@ def daily_progress(user, start=None, end=None, abstractor_id=None):
     # Newest day first; within a day, by name.
     items.sort(key=lambda item: (item.get("abstractorName") or "").lower())
     items.sort(key=lambda item: item["date"], reverse=True)
-    return {"from": start.isoformat(), "to": end.isoformat(), "oversight": oversight, "items": items,
-            "patients": sum(item["patients"] for item in items), "groups": sum(item["groups"] for item in items)}
+    day_count = (end - start).days + 1
+    result = {"from": start.isoformat(), "to": end.isoformat(), "oversight": oversight, "items": items,
+              "days": [(end - timedelta(days=offset)).isoformat() for offset in range(day_count)],
+              "patients": sum(item["patients"] for item in items), "groups": sum(item["groups"] for item in items)}
+    if oversight:
+        # Everyone with patients in scope, including those who finished nothing in these dates.
+        assigned = {key or 0 for (key,) in scoped_patients(user, abstractor_id).with_entities(patient.abstractor_id).distinct()}
+        people = []
+        for key in assigned:
+            mine = [item for item in items if item["abstractorId"] == key]
+            people.append({"id": key, "name": names.get(key, "Not assigned"),
+                           "patients": sum(item["patients"] for item in mine), "groups": sum(item["groups"] for item in mine),
+                           "activeDays": len(mine)})
+        result["abstractors"] = sorted(people, key=lambda person: (person["id"] == 0, person["name"].lower()))
+    return result
 
 
 # ---- abstractor logins -----------------------------------------------------

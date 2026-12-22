@@ -415,6 +415,13 @@ def test_progress_by_day(app, world):
     data = admin.get("/progress")[1]["data"]
     assert [(item["date"], item["abstractorName"], item["patients"]) for item in data["items"]] == [
         (today.isoformat(), "Meena", 1), (today.isoformat(), "Priya", 1), (yesterday.isoformat(), "Meena", 1)]
+    assert data["days"][0] == today.isoformat() and len(data["days"]) == 7
+    assert [(person["name"], person["patients"], person["activeDays"]) for person in data["abstractors"]] == [
+        ("Meena", 2, 2), ("Priya", 1, 1)]
+    # Someone who finished nothing in the dates is still listed, with zero.
+    earlier = admin.get(f"/progress?from={yesterday.isoformat()}&to={yesterday.isoformat()}")[1]["data"]
+    assert [(person["name"], person["patients"]) for person in earlier["abstractors"]] == [("Meena", 1), ("Priya", 0)]
+    assert "abstractors" not in meena.get("/progress")[1]["data"]
     priya_row = AbstractionAbstractor.query.filter_by(name_key="priya").one()
     assert admin.get(f"/progress?abstractorId={priya_row.id}")[1]["data"]["patients"] == 1
     assert admin.get(f"/progress?from={today.isoformat()}&to={today.isoformat()}")[1]["data"]["patients"] == 2
