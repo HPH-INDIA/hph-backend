@@ -23,7 +23,7 @@ from flask_smorest import abort
 from app.abstraction.models import AbstractionAbstractor, AbstractionPatient, AbstractionSheet, AbstractionSyncLog
 from app.abstraction.sheet_client import SheetError, SheetFile, get_client
 from app.abstraction.template import (
-    ABSTRACTOR_KEY, BY_KEY, EDITABLE_KEYS, GROUP_IDS, IDENTITY_KEYS, PRACTICE_KEY, ROW_KEY_FIELDS, STATUS_KEY,
+    ABSTRACTOR_KEY, BY_KEY, COMPLETED_KEY, EDITABLE_KEYS, GROUP_IDS, IDENTITY_KEYS, PRACTICE_KEY, ROW_KEY_FIELDS, STATUS_KEY,
     clean_value, needed, needed_groups,
 )
 from app.abstraction.workbook import apply_updates, parse_workbook
@@ -143,8 +143,13 @@ def _recount(patient):
     complete = patient.done_count == patient.needed_count
     if complete and not patient.is_complete:
         patient.completed_at = now()
+        # The sheet's "Date Completed" is the business day the last needed group was marked done.
+        if groups:
+            patient.values = {**patient.values, COMPLETED_KEY: patient.completed_at.astimezone(BUSINESS_ZONE).date().isoformat()}
     if not complete:
         patient.completed_at = None
+        if patient.values.get(COMPLETED_KEY):
+            patient.values = {**patient.values, COMPLETED_KEY: ""}
     patient.is_complete = complete
 
 
@@ -710,7 +715,11 @@ def _row_update_values(values):
 
 
 def _row_update(patient):
-    return _row_update_values(patient.values)
+    values = patient.values
+    # Patients finished before the app kept the date in their values still get it written.
+    if not values.get(COMPLETED_KEY) and patient.completed_at and patient.needed_count:
+        values = {**values, COMPLETED_KEY: patient.completed_at.astimezone(BUSINESS_ZONE).date().isoformat()}
+    return _row_update_values(values)
 
 
 def sync(user, abstractor_id=None):

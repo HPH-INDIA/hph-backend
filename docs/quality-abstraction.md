@@ -35,7 +35,7 @@ Code: `app/abstraction/` (API), migration `d5a8c3e1f704`, tests
 | Entries in progress | The app holds them. If someone edits the same cells in Excel before the patient is synced, the app's entries win at sync. |
 | Already-filled rows | When a row is first loaded, a group that already has a Measure Status in the sheet counts as done, so relinking a sheet does not reopen finished work. |
 | Finding rows | Rows are matched by patient (MBI and name), not row number, so sorting or inserting rows in Excel is safe. Columns are matched by header text. |
-| What is written | Only the entry columns of the finished rows. Patient identity, practice, abstractor and filter columns are never written. Other rows and tabs are untouched. |
+| What is written | Only the entry columns of the finished rows, plus `Date Completed`: the day (India time) the last needed measure group was marked done. The app sets it; nobody types it, and reopening a patient clears it until they are finished again. Patient identity, practice, abstractor and filter columns are never written. Other rows and tabs are untouched. |
 
 ### No data left behind
 
@@ -320,7 +320,7 @@ file name.
   a delegated Microsoft sign-in (a service account or the linking admin)
   with `Files.ReadWrite`, and storing its refresh token.
 
-- Required-field checks, suggested statuses and automatic Date Completed.
+- Required-field checks and suggested statuses.
 - An inter-rater review (IRR) workflow; the IRR column is a plain field.
 - Linking sheet practices to the Practices master list.
 - Sync on a schedule; it runs when someone presses Sync.

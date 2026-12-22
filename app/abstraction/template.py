@@ -50,6 +50,9 @@ _RAW = (
 )
 
 
+COMPLETED_KEY = "Date Completed"
+
+
 @dataclass(frozen=True)
 class Column:
     index: int
@@ -59,8 +62,14 @@ class Column:
     group: str
 
     @property
-    def editable(self):
+    def written(self):
+        """Columns the app writes back to the sheet."""
         return self.group != "id" and self.type != "filter"
+
+    @property
+    def editable(self):
+        """Columns a person fills in. The completion date is written but set by the app."""
+        return self.written and self.key != COMPLETED_KEY
 
     @property
     def options(self):
@@ -76,7 +85,8 @@ IDENTITY_KEYS = ("BENE_MBI_ID", "BENE_1ST_NAME", "BENE_LAST_NAME", "BENE_SEX_CD"
 ROW_KEY_FIELDS = ("BENE_MBI_ID", "BENE_1ST_NAME", "BENE_LAST_NAME")
 FILTER_KEY = {column.group: column.key for column in COLUMNS if column.type == "filter"}
 STATUS_KEY = {column.group: column.key for column in COLUMNS if column.type == "status"}
-EDITABLE_KEYS = frozenset(column.key for column in COLUMNS if column.editable)
+# Every column sync writes: what people enter, plus the completion date the app sets.
+EDITABLE_KEYS = frozenset(column.key for column in COLUMNS if column.written)
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_TEXT = 2000

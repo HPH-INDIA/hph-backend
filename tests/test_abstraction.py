@@ -385,6 +385,10 @@ def test_save_mark_done_and_complete(app, world):
     assert body["data"]["status"] == "done" and body["data"]["doneCount"] == 3
     assert body["data"]["nextTodoId"] == patients_of(meena)[0]["id"]
     assert meena.get("/dashboard")[1]["data"]["toSync"] == 1
+    # The completion date is set by the app, can't be typed, and is cleared when the patient is reopened.
+    assert body["data"]["values"]["Date Completed"] == services.business_today().isoformat()
+    assert meena.patch(f"/patients/{cade}", {"values": {"Date Completed": "2026-01-01"}})[0] == 422
+    assert meena.patch(f"/patients/{cade}", {"done": {"bp": False}})[1]["data"]["values"]["Date Completed"] == ""
 
 
 def test_progress_by_day(app, world):
@@ -453,6 +457,8 @@ def test_sync_writes_only_finished_patients(app, world, sheets):
     assert body["data"]["written"] == 1 and body["data"]["left"] == 2 and sheets.uploads == 1  # Jude and Ivy
     rows = {item.values["BENE_1ST_NAME"]: item.values for item in parse_workbook(sheets.files[LINK]["data"]).rows}
     assert rows["Cade"]["A1c Value"] == "8.6" and rows["Cade"]["DM Measure Status"] == "≤9"
+    assert rows["Cade"]["Date Completed"] == services.business_today().isoformat()  # set by the app
+    assert rows["Jude"]["Date Completed"] == ""
     assert rows["Jude"]["DM Notes"] == ""  # not finished, so not written
     assert load_workbook(BytesIO(sheets.files[LINK]["data"])).sheetnames == ["Abstraction", "Read me"]
     assert [item["status"] for item in patients_of(meena)] == ["in_progress", "synced", "synced"]
@@ -718,6 +724,8 @@ def test_entries_the_sheet_lost_are_kept_and_written_again(app, world, sheets):
     assert body["data"]["restored"] == 1 and body["data"]["written"] == 1
     rows = {item.values["BENE_1ST_NAME"]: item.values for item in parse_workbook(sheets.files[LINK]["data"]).rows}
     assert rows["Cade"]["A1c Value"] == "8.6" and rows["Cade"]["DM Measure Status"] == "≤9"
+    assert rows["Cade"]["Date Completed"] == services.business_today().isoformat()  # set by the app
+    assert rows["Jude"]["Date Completed"] == ""
     status, body = meena.get(f"/patients/{cade}")
     assert body["data"]["values"]["A1c Value"] == "8.6" and body["data"]["status"] == "synced"
 
