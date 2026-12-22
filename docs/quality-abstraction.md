@@ -48,8 +48,9 @@ Code: `app/abstraction/` (API), migration `d5a8c3e1f704`, tests
 - A set-aside sheet keeps its patients and entries so it can be resumed.
   Linking it again (the same SharePoint file, or a re-uploaded copy with
   the same file name and exactly the same patients) picks up where it
-  stopped, including entries never written to it. Admins see every sheet in the
-  "Master sheets" list, with Set active and Remove on each.
+  stopped, including entries never written to it. The app shows one master
+  sheet only: the admin pastes its link, and pastes another to replace it.
+  Set-aside sheets are not listed anywhere; they are a safety net.
 - A set-aside sheet is deleted with its patients when an admin removes it,
   or automatically `ABSTRACTION_KEEP_EARLIER_SHEETS_DAYS` (default 30) days
   after it was set aside.
@@ -72,13 +73,6 @@ Code: `app/abstraction/` (API), migration `d5a8c3e1f704`, tests
 Access is the `quality_abstraction` feature (read / write) in Roles &
 Features. The migration grants it to manager, admin and super admin roles
 and creates a `Quality Abstractor` role that has only this feature.
-
-An admin who also abstracts has a switch at the top of the page, shown to
-admins only: **Admin view** (everything above) and **My patients** (just
-the patients assigned to their own login, as an abstractor sees them, with
-the sheet controls hidden). Their login has to be linked to their name in
-the sheet like anyone else's. The switch sends `mine=true` to the dashboard
-and patient list; it narrows what an admin sees and grants nothing new.
 
 ### Adding abstractors and mapping them
 
@@ -140,6 +134,23 @@ repaired by the rule above on the next sync). Writing single cells in
 place would need a Microsoft sign-in on behalf of a person or service
 account; see "Not included".
 
+## Screens
+
+One menu entry, "Quality abstraction", open to everyone with the feature.
+Each view fits one screen; tables scroll inside it.
+
+| Who | Tabs |
+|---|---|
+| Abstractor | Patients (their own), Daily progress (their own) |
+| Manager | Overview (abstractors and practices), Patients, Daily progress |
+| Admin | The same, plus Master sheet (paste the link, read again, change link) and the Sync button |
+
+Daily progress counts a patient on the day its last needed measure group
+was marked done, in India time. Reopening a patient takes it off that day.
+Patients that need nothing are never counted. The login each sheet name
+belongs to is shown as text; an admin is offered a picker only for a name
+the app could not match by itself.
+
 ## Data
 
 | Table | Holds |
@@ -167,6 +178,7 @@ All under `/api/abstraction`, session cookie and CSRF as elsewhere.
 | `DELETE /sheet` `{discard}` | Disconnect (admin). `409 pending_entries` until `discard` is true |
 | `POST /sheet/refresh` | Read the sheet again (manager, admin) |
 | `GET /dashboard?abstractorId=` | Totals, per practice, and per abstractor for oversight |
+| `GET /progress?from=&to=&abstractorId=` | Patients finished per day (default the last 7 days, at most 92). An abstractor gets their own days; managers and admins get each abstractor's |
 | `GET /patients?abstractorId=&practice=&status=&search=&page=` | Patients in scope |
 | `GET /patients/{id}`, `PATCH /patients/{id}` `{values, done, version}` | One patient; save entries and done flags |
 | `POST /sync` `{abstractorId}` | Read the sheet, write finished patients in scope |

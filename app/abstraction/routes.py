@@ -6,7 +6,8 @@ from flask_smorest import abort
 
 from app.abstraction import bp, services, template
 from app.abstraction.schemas import (
-    AbstractorUpdateSchema, DataEnvelopeSchema, PatientListQuerySchema, PatientUpdateSchema, ScopeQuerySchema,
+    AbstractorUpdateSchema, DataEnvelopeSchema, PatientListQuerySchema, PatientUpdateSchema, ProgressQuerySchema,
+    ScopeQuerySchema,
     SheetDisconnectSchema, SheetLinkSchema, SyncSchema,
 )
 from app.abstraction.sheet_client import SheetError
@@ -121,7 +122,17 @@ class Dashboard(MethodView):
     @bp.arguments(ScopeQuerySchema, location="query")
     @bp.response(200, DataEnvelopeSchema)
     def get(self, args):
-        return ok(services.dashboard(g.user, args["abstractor_id"], args["mine"]), "Dashboard retrieved.")
+        return ok(services.dashboard(g.user, args["abstractor_id"]), "Dashboard retrieved.")
+
+
+@bp.route("/progress")
+class Progress(MethodView):
+    @require_feature(FEATURE)
+    @bp.arguments(ProgressQuerySchema, location="query")
+    @bp.response(200, DataEnvelopeSchema)
+    def get(self, args):
+        return ok(services.daily_progress(g.user, args["start"], args["end"], args["abstractor_id"]),
+                  "Progress retrieved.")
 
 
 @bp.route("/patients")

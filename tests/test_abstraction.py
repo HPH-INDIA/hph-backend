@@ -1,13 +1,14 @@
 """Quality measures abstraction: one linked master sheet, per-abstractor
 scope, filter-0 groups, and writing only finished patients back."""
 import datetime as dt
+from datetime import timedelta
 from io import BytesIO
 from uuid import uuid4
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from app.abstraction import template
+from app.abstraction import services, template
 from app.abstraction.models import AbstractionAbstractor, AbstractionPatient, AbstractionSheet
 from app.abstraction.sheet_client import SheetError, SheetFile
 from app.abstraction.workbook import SheetLayoutError, apply_updates, parse_workbook
@@ -331,28 +332,6 @@ def test_abstractor_sees_only_their_own_patients(app, world):
     assert [item["firstName"] for item in patients_of(manager, f"?abstractorId={priya_row.id}")] == ["Ivy"]
 
 
-def test_an_admin_who_abstracts_can_ask_for_just_their_own(app, world):
-    admin = link_sheet(app, world)
-    # Not linked to a sheet name yet: their own view is empty, and says why.
-    assert patients_of(admin, "?mine=true") == []
-    data = admin.get("/dashboard?mine=true")[1]["data"]
-    assert (data["total"], data["oversight"], data["linked"]) == (0, False, False)
-
-    priya_row = AbstractionAbstractor.query.filter_by(name_key="priya").one()
-    meena_row = AbstractionAbstractor.query.filter_by(name_key="meena").one()
-    assert admin.patch(f"/abstractors/{priya_row.id}", {"userId": world["users"]["admin"].id})[0] == 200
-    assert [item["firstName"] for item in patients_of(admin, "?mine=true")] == ["Ivy"]
-    # Their own view ignores any other abstractor asked for.
-    assert [item["firstName"] for item in patients_of(admin, f"?mine=true&abstractorId={meena_row.id}")] == ["Ivy"]
-    data = admin.get("/dashboard?mine=true")[1]["data"]
-    assert (data["total"], data["oversight"], data["linked"]) == (1, False, True) and "abstractors" not in data
-    # The admin view is unchanged.
-    assert len(patients_of(admin)) == 4 and admin.get("/dashboard")[1]["data"]["oversight"] is True
-    # For an abstractor it changes nothing.
-    meena = Client(app, world["users"]["meena"])
-    assert [item["firstName"] for item in patients_of(meena, "?mine=true")] == ["Jude", "Cade", "Ugo"]
-
-
 def test_unmapped_login_sees_nothing(app, world):
     admin = link_sheet(app, world, map_logins=False)
     meena = Client(app, world["users"]["meena"])
@@ -406,6 +385,45 @@ def test_save_mark_done_and_complete(app, world):
     assert body["data"]["status"] == "done" and body["data"]["doneCount"] == 3
     assert body["data"]["nextTodoId"] == patients_of(meena)[0]["id"]
     assert meena.get("/dashboard")[1]["data"]["toSync"] == 1
+
+
+def test_progress_by_day(app, world):
+    admin = link_sheet(app, world)
+    meena = Client(app, world["users"]["meena"])
+    priya = Client(app, world["users"]["priya"])
+    today = services.business_today()
+    yesterday = today - timedelta(days=1)
+    jude, cade = (item["id"] for item in patients_of(meena)[:2])
+    ivy = patients_of(priya)[0]["id"]
+
+    def finish_all(client, patient_id):
+        needed = client.get(f"/patients/{patient_id}")[1]["data"]["needed"]
+        assert client.patch(f"/patients/{patient_id}", {"done": {group: True for group, need in needed.items() if need}})[0] == 200
+
+    for client, patient_id in ((meena, jude), (meena, cade), (priya, ivy)):
+        finish_all(client, patient_id)
+    # Cade was finished yesterday.
+    AbstractionPatient.query.filter_by(id=cade).update({"completed_at": AbstractionPatient.completed_at - timedelta(days=1)})
+    db.session.commit()
+
+    data = meena.get("/progress")[1]["data"]
+    # Ugo needs nothing, so he is never counted as work done.
+    assert data["oversight"] is False and data["patients"] == 2
+    assert [(item["date"], item["patients"]) for item in data["items"]] == [(today.isoformat(), 1), (yesterday.isoformat(), 1)]
+    assert "abstractorName" not in data["items"][0]
+
+    data = admin.get("/progress")[1]["data"]
+    assert [(item["date"], item["abstractorName"], item["patients"]) for item in data["items"]] == [
+        (today.isoformat(), "Meena", 1), (today.isoformat(), "Priya", 1), (yesterday.isoformat(), "Meena", 1)]
+    priya_row = AbstractionAbstractor.query.filter_by(name_key="priya").one()
+    assert admin.get(f"/progress?abstractorId={priya_row.id}")[1]["data"]["patients"] == 1
+    assert admin.get(f"/progress?from={today.isoformat()}&to={today.isoformat()}")[1]["data"]["patients"] == 2
+    # An abstractor can't ask for someone else's, and a reopened patient no longer counts.
+    assert meena.get(f"/progress?abstractorId={priya_row.id}")[0] == 403
+    group = next(group for group, done in meena.get(f"/patients/{jude}")[1]["data"]["done"].items() if done)
+    assert meena.patch(f"/patients/{jude}", {"done": {group: False}})[0] == 200
+    assert [(item["date"], item["patients"]) for item in meena.get("/progress")[1]["data"]["items"]] == [(yesterday.isoformat(), 1)]
+    assert admin.get(f"/progress?from={(today + timedelta(days=1)).isoformat()}&to={today.isoformat()}")[0] == 422
 
 
 # ---- writing back ------------------------------------------------------------

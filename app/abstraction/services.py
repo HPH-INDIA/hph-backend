@@ -14,7 +14,8 @@ Rules
 import hashlib
 import hmac
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from flask import current_app
 from flask_smorest import abort
@@ -393,20 +394,17 @@ def own_abstractor_ids(user):
     return [row.id for row in AbstractionAbstractor.query.filter_by(user_id=user.id)]
 
 
-def scoped_patients(user, abstractor_id=None, mine=False):
-    """The patients this person may see. `mine` narrows an admin or manager to their own, as an abstractor sees them."""
+def scoped_patients(user, abstractor_id=None):
     sheet = current_sheet()
     query = AbstractionPatient.query
     if sheet is None:
         return query.filter(db.false())
     query = query.filter(AbstractionPatient.sheet_id == sheet.id)
-    if is_oversight(user) and not mine:
+    if is_oversight(user):
         if abstractor_id == 0:
             return query.filter(AbstractionPatient.abstractor_id.is_(None))
         return query.filter(AbstractionPatient.abstractor_id == abstractor_id) if abstractor_id else query
     own = own_abstractor_ids(user)
-    if mine:
-        abstractor_id = None
     if abstractor_id and abstractor_id not in own:
         abort(403, message="You can only see patients assigned to you.")
     return query.filter(AbstractionPatient.abstractor_id.in_(own or [-1]))
@@ -457,7 +455,7 @@ def serialize_row(patient, identity=None):
 
 
 def list_patients(user, args):
-    query = scoped_patients(user, args.get("abstractor_id"), args.get("mine", False))
+    query = scoped_patients(user, args.get("abstractor_id"))
     if args.get("practice"):
         query = query.filter(AbstractionPatient.practice_name == args["practice"])
     query = _status_filter(query, args.get("status")).order_by(AbstractionPatient.row_number, AbstractionPatient.id)
@@ -514,12 +512,10 @@ def _by_practice(rows):
     return [{"name": name, **_tally(items)} for name, items in sorted(groups.items())]
 
 
-def dashboard(user, abstractor_id=None, mine=False):
+def dashboard(user, abstractor_id=None):
     patient = AbstractionPatient
-    oversight = is_oversight(user) and not mine
-    if mine:
-        abstractor_id = None
-    rows = scoped_patients(user, abstractor_id, mine).with_entities(
+    oversight = is_oversight(user)
+    rows = scoped_patients(user, abstractor_id).with_entities(
         patient.abstractor_id, patient.practice_name, patient.is_complete, patient.edited).all()
     result = {**_tally(rows), "practices": _by_practice(rows), "oversight": oversight,
               "linked": bool(own_abstractor_ids(user))}
@@ -535,6 +531,7 @@ def dashboard(user, abstractor_id=None, mine=False):
                 "id": key or 0, "name": abstractor.name if abstractor else "Not assigned",
                 "userId": abstractor.user_id if abstractor else None,
                 "userName": full_name(abstractor.user) if abstractor and abstractor.user else None,
+                "userEmail": abstractor.user.email if abstractor and abstractor.user else None,
                 **_tally(items), "practices": _by_practice(items),
             })
         result["abstractors"] = sorted(people, key=lambda person: (person["id"] == 0, person["name"].lower()))
@@ -542,6 +539,58 @@ def dashboard(user, abstractor_id=None, mine=False):
         abstractor = db.session.get(AbstractionAbstractor, abstractor_id)
         result["abstractor"] = {"id": abstractor.id, "name": abstractor.name} if abstractor else None
     return result
+
+
+# ---- progress by day -------------------------------------------------------
+
+# Days are counted in the team's working time zone, the same one the rest of the app uses.
+BUSINESS_ZONE = ZoneInfo("Asia/Kolkata")
+MAX_PROGRESS_DAYS = 92
+
+
+def business_today():
+    return datetime.now(BUSINESS_ZONE).date()
+
+
+def daily_progress(user, start=None, end=None, abstractor_id=None):
+    """Patients finished on each day, by abstractor. An abstractor only ever gets their own.
+
+    A patient counts on the day its last needed measure group was marked done. Reopening one
+    takes it off that day; finishing it again counts it on the new day. Patients that need
+    nothing were never worked, so they are left out.
+    """
+    end = end or business_today()
+    start = start or end - timedelta(days=6)
+    if start > end:
+        abort(422, message="The start date is after the end date.")
+    if (end - start).days >= MAX_PROGRESS_DAYS:
+        abort(422, message=f"Choose a range of {MAX_PROGRESS_DAYS} days or fewer.")
+    oversight = is_oversight(user)
+    patient = AbstractionPatient
+    lower = datetime.combine(start, time.min, BUSINESS_ZONE)
+    upper = datetime.combine(end + timedelta(days=1), time.min, BUSINESS_ZONE)
+    rows = scoped_patients(user, abstractor_id).filter(
+        patient.is_complete.is_(True), patient.needed_count > 0,
+        patient.completed_at >= lower, patient.completed_at < upper,
+    ).with_entities(patient.abstractor_id, patient.completed_at, patient.done_count).all()
+    names = {row.id: row.name for row in AbstractionAbstractor.query.all()} if oversight else {}
+    counts = {}
+    for row in rows:
+        key = (row.completed_at.astimezone(BUSINESS_ZONE).date(), (row.abstractor_id or 0) if oversight else 0)
+        entry = counts.setdefault(key, {"patients": 0, "groups": 0})
+        entry["patients"] += 1
+        entry["groups"] += row.done_count
+    items = []
+    for (day, key), entry in counts.items():
+        item = {"date": day.isoformat(), **entry}
+        if oversight:
+            item.update({"abstractorId": key, "abstractorName": names.get(key, "Not assigned")})
+        items.append(item)
+    # Newest day first; within a day, by name.
+    items.sort(key=lambda item: (item.get("abstractorName") or "").lower())
+    items.sort(key=lambda item: item["date"], reverse=True)
+    return {"from": start.isoformat(), "to": end.isoformat(), "oversight": oversight, "items": items,
+            "patients": sum(item["patients"] for item in items), "groups": sum(item["groups"] for item in items)}
 
 
 # ---- abstractor logins -----------------------------------------------------

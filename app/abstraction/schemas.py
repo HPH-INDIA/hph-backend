@@ -17,8 +17,11 @@ class SheetDisconnectSchema(Schema):
 
 class ScopeQuerySchema(Schema):
     abstractor_id = fields.Integer(load_default=None, data_key="abstractorId", validate=validate.Range(min=0))
-    # An admin or manager who is also an abstractor asks for just their own patients.
-    mine = fields.Boolean(load_default=False)
+
+
+class ProgressQuerySchema(ScopeQuerySchema):
+    start = fields.Date(load_default=None, data_key="from")
+    end = fields.Date(load_default=None, data_key="to")
 
 
 class PatientListQuerySchema(ScopeQuerySchema):
