@@ -73,6 +73,13 @@ Access is the `quality_abstraction` feature (read / write) in Roles &
 Features. The migration grants it to manager, admin and super admin roles
 and creates a `Quality Abstractor` role that has only this feature.
 
+An admin who also abstracts has a switch at the top of the page, shown to
+admins only: **Admin view** (everything above) and **My patients** (just
+the patients assigned to their own login, as an abstractor sees them, with
+the sheet controls hidden). Their login has to be linked to their name in
+the sheet like anyone else's. The switch sends `mine=true` to the dashboard
+and patient list; it narrows what an admin sees and grants nothing new.
+
 ### Adding abstractors and mapping them
 
 Three things have to line up for a person to see their patients. Nothing

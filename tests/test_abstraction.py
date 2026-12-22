@@ -331,6 +331,28 @@ def test_abstractor_sees_only_their_own_patients(app, world):
     assert [item["firstName"] for item in patients_of(manager, f"?abstractorId={priya_row.id}")] == ["Ivy"]
 
 
+def test_an_admin_who_abstracts_can_ask_for_just_their_own(app, world):
+    admin = link_sheet(app, world)
+    # Not linked to a sheet name yet: their own view is empty, and says why.
+    assert patients_of(admin, "?mine=true") == []
+    data = admin.get("/dashboard?mine=true")[1]["data"]
+    assert (data["total"], data["oversight"], data["linked"]) == (0, False, False)
+
+    priya_row = AbstractionAbstractor.query.filter_by(name_key="priya").one()
+    meena_row = AbstractionAbstractor.query.filter_by(name_key="meena").one()
+    assert admin.patch(f"/abstractors/{priya_row.id}", {"userId": world["users"]["admin"].id})[0] == 200
+    assert [item["firstName"] for item in patients_of(admin, "?mine=true")] == ["Ivy"]
+    # Their own view ignores any other abstractor asked for.
+    assert [item["firstName"] for item in patients_of(admin, f"?mine=true&abstractorId={meena_row.id}")] == ["Ivy"]
+    data = admin.get("/dashboard?mine=true")[1]["data"]
+    assert (data["total"], data["oversight"], data["linked"]) == (1, False, True) and "abstractors" not in data
+    # The admin view is unchanged.
+    assert len(patients_of(admin)) == 4 and admin.get("/dashboard")[1]["data"]["oversight"] is True
+    # For an abstractor it changes nothing.
+    meena = Client(app, world["users"]["meena"])
+    assert [item["firstName"] for item in patients_of(meena, "?mine=true")] == ["Jude", "Cade", "Ugo"]
+
+
 def test_unmapped_login_sees_nothing(app, world):
     admin = link_sheet(app, world, map_logins=False)
     meena = Client(app, world["users"]["meena"])

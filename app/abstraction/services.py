@@ -393,17 +393,20 @@ def own_abstractor_ids(user):
     return [row.id for row in AbstractionAbstractor.query.filter_by(user_id=user.id)]
 
 
-def scoped_patients(user, abstractor_id=None):
+def scoped_patients(user, abstractor_id=None, mine=False):
+    """The patients this person may see. `mine` narrows an admin or manager to their own, as an abstractor sees them."""
     sheet = current_sheet()
     query = AbstractionPatient.query
     if sheet is None:
         return query.filter(db.false())
     query = query.filter(AbstractionPatient.sheet_id == sheet.id)
-    if is_oversight(user):
+    if is_oversight(user) and not mine:
         if abstractor_id == 0:
             return query.filter(AbstractionPatient.abstractor_id.is_(None))
         return query.filter(AbstractionPatient.abstractor_id == abstractor_id) if abstractor_id else query
     own = own_abstractor_ids(user)
+    if mine:
+        abstractor_id = None
     if abstractor_id and abstractor_id not in own:
         abort(403, message="You can only see patients assigned to you.")
     return query.filter(AbstractionPatient.abstractor_id.in_(own or [-1]))
@@ -454,7 +457,7 @@ def serialize_row(patient, identity=None):
 
 
 def list_patients(user, args):
-    query = scoped_patients(user, args.get("abstractor_id"))
+    query = scoped_patients(user, args.get("abstractor_id"), args.get("mine", False))
     if args.get("practice"):
         query = query.filter(AbstractionPatient.practice_name == args["practice"])
     query = _status_filter(query, args.get("status")).order_by(AbstractionPatient.row_number, AbstractionPatient.id)
@@ -511,13 +514,16 @@ def _by_practice(rows):
     return [{"name": name, **_tally(items)} for name, items in sorted(groups.items())]
 
 
-def dashboard(user, abstractor_id=None):
+def dashboard(user, abstractor_id=None, mine=False):
     patient = AbstractionPatient
-    rows = scoped_patients(user, abstractor_id).with_entities(
+    oversight = is_oversight(user) and not mine
+    if mine:
+        abstractor_id = None
+    rows = scoped_patients(user, abstractor_id, mine).with_entities(
         patient.abstractor_id, patient.practice_name, patient.is_complete, patient.edited).all()
-    result = {**_tally(rows), "practices": _by_practice(rows), "oversight": is_oversight(user),
+    result = {**_tally(rows), "practices": _by_practice(rows), "oversight": oversight,
               "linked": bool(own_abstractor_ids(user))}
-    if is_oversight(user) and not abstractor_id and abstractor_id != 0:
+    if oversight and not abstractor_id and abstractor_id != 0:
         by_abstractor = {}
         for row in rows:
             by_abstractor.setdefault(row.abstractor_id, []).append(row)
@@ -532,7 +538,7 @@ def dashboard(user, abstractor_id=None):
                 **_tally(items), "practices": _by_practice(items),
             })
         result["abstractors"] = sorted(people, key=lambda person: (person["id"] == 0, person["name"].lower()))
-    elif abstractor_id:
+    elif oversight and abstractor_id:
         abstractor = db.session.get(AbstractionAbstractor, abstractor_id)
         result["abstractor"] = {"id": abstractor.id, "name": abstractor.name} if abstractor else None
     return result

@@ -121,7 +121,7 @@ class Dashboard(MethodView):
     @bp.arguments(ScopeQuerySchema, location="query")
     @bp.response(200, DataEnvelopeSchema)
     def get(self, args):
-        return ok(services.dashboard(g.user, args["abstractor_id"]), "Dashboard retrieved.")
+        return ok(services.dashboard(g.user, args["abstractor_id"], args["mine"]), "Dashboard retrieved.")
 
 
 @bp.route("/patients")
