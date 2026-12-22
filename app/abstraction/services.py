@@ -280,7 +280,7 @@ def earlier_sheets():
     for sheet in _earlier_query().order_by(AbstractionSheet.set_aside_at.desc()):
         total, complete, pending = counts.get(sheet.id, (0, 0, 0))
         result.append({
-            "id": sheet.id, "name": sheet.name, "link": sheet.link, "setAsideAt": _iso(sheet.set_aside_at),
+            "id": sheet.id, "name": sheet.name, "link": sheet.link, "webUrl": sheet.web_url, "setAsideAt": _iso(sheet.set_aside_at),
             "keptUntil": _iso(sheet.set_aside_at + timedelta(days=keep_days)) if sheet.set_aside_at else None,
             "patientCount": total, "completeCount": complete, "pendingCount": pending})
     return result
