@@ -12,6 +12,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
 # Unit/integration tests provide their own provider configuration and must not
 # inherit deployment-only fail-fast validation from a developer's .env file.
 os.environ["EMAIL_VALIDATE_CONFIG"] = "false"
+os.environ["EMAIL_BACKEND"] = "smtp"
+os.environ["SENDGRID_API_KEY"] = ""
 os.environ["ENTRA_ENABLED"] = "false"
 
 import datetime as dt

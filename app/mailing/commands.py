@@ -8,17 +8,18 @@ from app.mailing.tasks import send_email_task
 @click.argument("recipient")
 def mail_smoke_test_command(recipient):
     """Validate mail config and enqueue a delivery through the real worker."""
-    from flask import current_app
+    from flask import current_app, render_template
 
     validate_mail_config(current_app.config)
     result = send_email_task.delay(
         recipient=recipient,
         subject="Vitalyse Health testing environment mail check",
-        html_body=(
-            "<p>Vitalyse Health email delivery is configured correctly for this environment.</p>"
-        ),
-        text_body="Vitalyse Health email delivery is configured correctly for this environment.",
+        html_body=render_template("mailing/deployment_smoke_test.html"),
+        text_body=render_template("mailing/deployment_smoke_test.txt"),
         template_name="deployment_smoke_test",
     )
     click.echo(f"Queued mail smoke test (task {result.id}).")
-    click.echo("Confirm delivery and a 'sent' email_logs row; the Celery worker performs the SMTP send.")
+    backend = current_app.config["EMAIL_BACKEND"]
+    click.echo(
+        f"Confirm delivery and a 'sent' email_logs row; the Celery worker performs the {backend} send."
+    )

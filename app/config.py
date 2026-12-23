@@ -90,6 +90,15 @@ class Config:
     MAIL_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD") or None
     MAIL_DEFAULT_SENDER = os.environ.get("DEFAULT_FROM_EMAIL", "noreply@vitalysehealth.local")
     MAIL_SUPPRESS_SEND = _env_bool("EMAIL_SUPPRESS_SEND")
+    # "smtp" (Flask-Mail; Mailpit locally) or "sendgrid" (SendGrid v3 Web API
+    # over HTTPS). DEFAULT_FROM_EMAIL must be a SendGrid-verified sender/domain.
+    EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "smtp").strip().lower()
+    SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "")
+    # EU-pinned accounts use https://api.eu.sendgrid.com/v3/mail/send.
+    SENDGRID_API_URL = os.environ.get("SENDGRID_API_URL", "https://api.sendgrid.com/v3/mail/send")
+    # Sandbox mode validates the request and key without delivering mail.
+    SENDGRID_SANDBOX_MODE = _env_bool("SENDGRID_SANDBOX_MODE")
+    SENDGRID_TIMEOUT_SECONDS = int(os.environ.get("SENDGRID_TIMEOUT_SECONDS", "15"))
     # Enable this outside local development so a missing secret/configuration
     # fails at startup instead of silently trying the local Mailpit defaults.
     MAIL_VALIDATE_CONFIG = _env_bool("EMAIL_VALIDATE_CONFIG")
