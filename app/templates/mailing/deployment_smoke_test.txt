@@ -1,0 +1,3 @@
+Vitalyse Health email delivery is configured correctly for this environment.
+
+{% include "mailing/_footer.txt" %}
